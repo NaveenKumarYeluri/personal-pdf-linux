@@ -1131,8 +1131,558 @@ class PDFDocumentEngine:
                     self._modified_pages.add(p_idx)
 
     def build_bytes_with_text_edits(self, src_bytes: bytes) -> bytes:
-        """Build PDF bytes with committed in-place text edits and reflow (lands in LNX-004)."""
-        raise NotImplementedError("Vector in-place text editing and reflow land in LNX-004.")
+        """
+        Apply all committed in-place text edits using vector PDF redactions,
+        rich HTML rendering (insert_htmlbox), downward column reflow, and
+        multi-page overflow cascades.
+        """
+        doc = pymupdf.open(stream=src_bytes, filetype="pdf")
+        try:
+            pre_tounicode_xrefs = collect_tounicode_xrefs(doc)
+            self._preview_flow_blocks.clear()
+            self._modified_pages.clear()
+
+            incoming_queue: list[_PlacedFlowItem] = []
+            p_idx = 0
+            base_count = self.get_base_page_count()
+
+            while p_idx < len(doc) or incoming_queue:
+                if p_idx >= len(doc):
+                    ref_rect = doc[-1].rect if len(doc) else pymupdf.Rect(0, 0, 595.28, 841.89)
+                    doc.new_page(width=ref_rect.width, height=ref_rect.height)
+
+                page = doc[p_idx]
+                rot = int(page.rotation or 0) % 360
+                derot_m = page.derotation_matrix if rot else None
+                page_w = float(page.rect.width)
+                page_h = float(page.rect.height)
+                safe_bottom = page_h - SAFE_BOTTOM_MARGIN
+
+                page_edits = dict(self.in_place_edits.get(p_idx, {}))
+                has_incoming = bool(incoming_queue)
+                if not page_edits and not has_incoming:
+                    if p_idx < base_count:
+                        self._preview_flow_blocks[p_idx] = self.extract_text_blocks(p_idx, use_base=True)
+                    p_idx += 1
+                    continue
+                self._modified_pages.add(p_idx)
+
+                orig_blocks = self.extract_text_blocks(p_idx, use_base=True) if p_idx < base_count else []
+                orig_images = self._get_page_images_display_info(page)
+
+                placed_items: list[_PlacedFlowItem] = []
+                untouched_blocks: list[TextBlock] = []
+                redact_text_rects: list[pymupdf.Rect] = []
+                moved_image_payloads: list[tuple[pymupdf.Rect, bytes, pymupdf.Rect]] = []
+
+                incoming_placed_height = 0.0
+                cursor_y = SAFE_TOP_MARGIN
+                next_incoming: list[_PlacedFlowItem] = []
+
+                if has_incoming:
+                    for idx_in, item in enumerate(incoming_queue):
+                        if item.kind == "image":
+                            ih = item.y1 - item.y0
+                            if cursor_y + ih <= safe_bottom:
+                                placed_items.append(
+                                    _PlacedFlowItem(
+                                        kind="image",
+                                        x0=item.x0,
+                                        y0=cursor_y,
+                                        x1=item.x1,
+                                        y1=cursor_y + ih,
+                                        image_bytes=item.image_bytes,
+                                    )
+                                )
+                                cursor_y += ih + PARA_GAP
+                            else:
+                                next_incoming.extend(incoming_queue[idx_in:])
+                                break
+                        else:
+                            w = max(40.0, item.x1 - item.x0)
+                            h = measure_html_height(item.html, w)
+                            if cursor_y + h <= safe_bottom:
+                                placed_items.append(
+                                    _PlacedFlowItem(
+                                        kind="html",
+                                        x0=item.x0,
+                                        y0=cursor_y,
+                                        x1=item.x1,
+                                        y1=cursor_y + h,
+                                        html=item.html,
+                                        plain_text=item.plain_text,
+                                        font_family=item.font_family,
+                                        font_size=item.font_size,
+                                        color_hex=item.color_hex,
+                                        line_height_ratio=item.line_height_ratio,
+                                        align=item.align,
+                                        base_page_idx=item.base_page_idx,
+                                        base_block_id=item.base_block_id,
+                                        base_rect=item.base_rect,
+                                        full_edit_html=item.full_edit_html or item.html,
+                                        full_edit_text=item.full_edit_text or item.plain_text,
+                                        is_new_block=item.is_new_block,
+                                    )
+                                )
+                                cursor_y += h + PARA_GAP
+                            else:
+                                avail = safe_bottom - cursor_y
+                                fit_h, over_h = split_html_to_fit(
+                                    item.html,
+                                    item.plain_text,
+                                    w,
+                                    avail,
+                                    item.font_family,
+                                    item.font_size,
+                                    item.color_hex,
+                                    item.line_height_ratio,
+                                )
+                                if fit_h:
+                                    fh = measure_html_height(fit_h, w)
+                                    placed_items.append(
+                                        _PlacedFlowItem(
+                                            kind="html",
+                                            x0=item.x0,
+                                            y0=cursor_y,
+                                            x1=item.x1,
+                                            y1=cursor_y + fh,
+                                            html=fit_h,
+                                            plain_text=item.plain_text,
+                                            font_family=item.font_family,
+                                            font_size=item.font_size,
+                                            color_hex=item.color_hex,
+                                            line_height_ratio=item.line_height_ratio,
+                                            align=item.align,
+                                            base_page_idx=item.base_page_idx,
+                                            base_block_id=item.base_block_id,
+                                            base_rect=item.base_rect,
+                                            full_edit_html=item.full_edit_html or item.html,
+                                            full_edit_text=item.full_edit_text or item.plain_text,
+                                            is_new_block=item.is_new_block,
+                                        )
+                                    )
+                                if over_h:
+                                    next_incoming.append(
+                                        _PlacedFlowItem(
+                                            kind="html",
+                                            x0=item.x0,
+                                            y0=0.0,
+                                            x1=item.x1,
+                                            y1=0.0,
+                                            html=over_h,
+                                            plain_text=item.plain_text,
+                                            font_family=item.font_family,
+                                            font_size=item.font_size,
+                                            color_hex=item.color_hex,
+                                            line_height_ratio=item.line_height_ratio,
+                                            align=item.align,
+                                            base_page_idx=item.base_page_idx,
+                                            base_block_id=item.base_block_id,
+                                            base_rect=item.base_rect,
+                                            full_edit_html=item.full_edit_html or item.html,
+                                            full_edit_text=item.full_edit_text or item.plain_text,
+                                            is_new_block=item.is_new_block,
+                                        )
+                                    )
+                                next_incoming.extend(incoming_queue[idx_in + 1 :])
+                                break
+
+                    incoming_placed_height = cursor_y - SAFE_TOP_MARGIN
+
+                y_candidates = [b.rect[1] for b in orig_blocks] + [float(img["bbox"][1]) for img in orig_images]
+                orig_min_y = min(y_candidates) if y_candidates else SAFE_TOP_MARGIN
+                incoming_shift = (
+                    max(0.0, (cursor_y + PARA_GAP) - orig_min_y)
+                    if (has_incoming and incoming_placed_height > 0)
+                    else 0.0
+                )
+
+                matched_edits: dict[str, TextEditOp] = {}
+                new_blocks_ops: list[TextEditOp] = []
+                for op in page_edits.values():
+                    if op.is_new_block:
+                        new_blocks_ops.append(op)
+                    else:
+                        matched_edits[op.block_id] = op
+
+                def _expand_block_bounds(
+                    rect: tuple[float, float, float, float],
+                    align: str,
+                    html_str: str,
+                    font_size: float,
+                    block_id: str,
+                    orig_text: str = "",
+                ) -> tuple[float, float]:
+                    tx0, ty0, tx1, ty1 = rect
+                    eff_align = _detect_html_align(html_str, fallback=align)
+                    if (tx1 - tx0) >= page_w * 0.65 or (eff_align == "left" and "\n" in (orig_text or "")):
+                        return tx0, max(tx0 + 40.0, tx1)
+                    right_limit = page_w - 36.0
+                    left_limit = 36.0
+                    for ob in orig_blocks:
+                        if ob.block_id == block_id:
+                            continue
+                        if ob.rect[3] >= ty0 - 2.0 and ob.rect[1] <= ty1 + 2.0:
+                            if ob.rect[0] >= tx1 - 2.0:
+                                right_limit = min(right_limit, ob.rect[0] - 8.0)
+                            if ob.rect[2] <= tx0 + 2.0:
+                                left_limit = max(left_limit, ob.rect[2] + 8.0)
+                    for img_info in orig_images:
+                        ib = img_info["bbox"]
+                        if float(ib[3]) >= ty0 - 2.0 and float(ib[1]) <= ty1 + 2.0:
+                            if float(ib[0]) >= tx1 - 2.0:
+                                right_limit = min(right_limit, float(ib[0]) - 8.0)
+                            if float(ib[2]) <= tx0 + 2.0:
+                                left_limit = max(left_limit, float(ib[2]) + 8.0)
+                    if eff_align == "center":
+                        want_pad = max(28.0, float(font_size) * 1.8)
+                        pad = min(want_pad, max(0.0, tx0 - left_limit), max(0.0, right_limit - tx1))
+                        return tx0 - pad, max(tx0 - pad + 40.0, tx1 + pad)
+                    if eff_align == "right":
+                        want_pad = max(24.0, float(font_size) * 1.5)
+                        eff_x0 = max(left_limit, tx0 - want_pad) if left_limit < tx0 else tx0
+                        return eff_x0, max(eff_x0 + 40.0, tx1)
+                    want_pad = max(24.0, float(font_size) * 1.2)
+                    eff_x1 = min(right_limit, tx1 + want_pad) if right_limit > tx1 else tx1
+                    return tx0, max(tx0 + 40.0, eff_x1)
+
+                def _next_downstream_y0(op: TextEditOp) -> float | None:
+                    ex0, ex1, ey1 = op.orig_rect[0], op.orig_rect[2], op.orig_rect[3]
+                    wide = (ex1 - ex0) > (page_w * 0.5)
+                    candidates = (
+                        [ob.rect for ob in orig_blocks if ob.block_id != op.block_id]
+                        + [img_info["bbox"] for img_info in orig_images]
+                        + [
+                            nb.target_rect
+                            for nb in new_blocks_ops
+                            if nb.block_id != op.block_id and nb.new_text.strip()
+                        ]
+                    )
+                    nearest: float | None = None
+                    for cr in candidates:
+                        cx0, cy0, cx1 = float(cr[0]), float(cr[1]), float(cr[2])
+                        if cy0 >= ey1 - 4.0 and (wide or not (cx1 < ex0 - 20.0 or cx0 > ex1 + 20.0)):
+                            nearest = cy0 if nearest is None else min(nearest, cy0)
+                    return nearest
+
+                shift_events: list[tuple[float, float, float, float]] = []
+                eff_bounds_by_id: dict[str, tuple[float, float]] = {}
+                for op in matched_edits.values():
+                    eff_x0, eff_x1 = _expand_block_bounds(
+                        op.target_rect, "left", op.new_html, op.font_size, op.block_id, op.original_text or ""
+                    )
+                    eff_bounds_by_id[op.block_id] = (eff_x0, eff_x1)
+                    if not op.new_text.strip():
+                        continue
+                    w = max(40.0, eff_x1 - eff_x0)
+                    orig_h = max(12.0, op.orig_rect[3] - op.orig_rect[1])
+                    new_h = measure_html_height(op.new_html, w)
+                    if not op.reflow_enabled:
+                        continue
+                    next_y0 = _next_downstream_y0(op)
+                    if next_y0 is None:
+                        continue
+                    orig_gap = max(0.0, next_y0 - op.orig_rect[3])
+                    keep_gap = min(PARA_GAP, max(2.0, orig_gap))
+                    visual_bottom = op.target_rect[1] + max(orig_h, new_h - 3.0)
+                    needed_delta = (visual_bottom + keep_gap) - next_y0
+                    if needed_delta > 0.5:
+                        shift_events.append((op.orig_rect[0], op.orig_rect[2], op.orig_rect[3], needed_delta))
+
+                def _cumulative_shift(x0: float, x1: float, y0: float) -> float:
+                    total = incoming_shift
+                    for ex0, ex1, ey1, dy in shift_events:
+                        if y0 >= ey1 - 4.0:
+                            wide = (ex1 - ex0) > (page_w * 0.5)
+                            horiz_overlap = not (x1 < ex0 - 20.0 or x0 > ex1 + 20.0)
+                            if wide or horiz_overlap:
+                                total += dy
+                    return total
+
+                native_items: list[tuple[float, str, object]] = []
+                for blk in orig_blocks:
+                    native_items.append((blk.rect[1], "block", blk))
+                for img_info in orig_images:
+                    native_items.append((float(img_info["bbox"][1]), "image", img_info))
+                for op in new_blocks_ops:
+                    native_items.append((op.target_rect[1], "new_op", op))
+                native_items.sort(key=lambda item: item[0])
+
+                overflow_triggered = bool(next_incoming)
+
+                def _place_or_split(flow_item: _PlacedFlowItem, w: float) -> None:
+                    nonlocal overflow_triggered
+                    if overflow_triggered or flow_item.y0 >= safe_bottom - 14.0:
+                        overflow_triggered = True
+                        next_incoming.append(flow_item)
+                    elif flow_item.y1 <= safe_bottom:
+                        placed_items.append(flow_item)
+                    else:
+                        avail = safe_bottom - flow_item.y0
+                        fit_h, over_h = split_html_to_fit(
+                            flow_item.html,
+                            flow_item.plain_text,
+                            w,
+                            avail,
+                            flow_item.font_family,
+                            flow_item.font_size,
+                            flow_item.color_hex,
+                            flow_item.line_height_ratio,
+                        )
+                        if fit_h:
+                            fh = measure_html_height(fit_h, w)
+                            placed_items.append(
+                                _PlacedFlowItem(
+                                    kind="html",
+                                    x0=flow_item.x0,
+                                    y0=flow_item.y0,
+                                    x1=flow_item.x1,
+                                    y1=flow_item.y0 + fh,
+                                    html=fit_h,
+                                    plain_text=flow_item.plain_text,
+                                    font_family=flow_item.font_family,
+                                    font_size=flow_item.font_size,
+                                    color_hex=flow_item.color_hex,
+                                    line_height_ratio=flow_item.line_height_ratio,
+                                    align=flow_item.align,
+                                    base_page_idx=flow_item.base_page_idx,
+                                    base_block_id=flow_item.base_block_id,
+                                    base_rect=flow_item.base_rect,
+                                    full_edit_html=flow_item.full_edit_html,
+                                    full_edit_text=flow_item.full_edit_text,
+                                    is_new_block=flow_item.is_new_block,
+                                )
+                            )
+                        if over_h:
+                            overflow_triggered = True
+                            next_incoming.append(
+                                _PlacedFlowItem(
+                                    kind="html",
+                                    x0=flow_item.x0,
+                                    y0=0.0,
+                                    x1=flow_item.x1,
+                                    y1=0.0,
+                                    html=over_h,
+                                    plain_text=flow_item.plain_text,
+                                    font_family=flow_item.font_family,
+                                    font_size=flow_item.font_size,
+                                    color_hex=flow_item.color_hex,
+                                    line_height_ratio=flow_item.line_height_ratio,
+                                    align=flow_item.align,
+                                    base_page_idx=flow_item.base_page_idx,
+                                    base_block_id=flow_item.base_block_id,
+                                    base_rect=flow_item.base_rect,
+                                    full_edit_html=flow_item.full_edit_html,
+                                    full_edit_text=flow_item.full_edit_text,
+                                    is_new_block=flow_item.is_new_block,
+                                )
+                            )
+
+                consumed_edit_ids: set[str] = set()
+                for _, kind, payload in native_items:
+                    if kind == "block":
+                        blk: TextBlock = payload  # type: ignore[assignment]
+                        op = matched_edits.get(blk.block_id)
+                        if op is None:
+                            for cand_op in matched_edits.values():
+                                if (
+                                    abs(cand_op.orig_rect[0] - blk.rect[0]) < 8
+                                    and abs(cand_op.orig_rect[1] - blk.rect[1]) < 8
+                                ):
+                                    op = cand_op
+                                    break
+                        if op is not None:
+                            consumed_edit_ids.add(op.block_id)
+
+                        shift = _cumulative_shift(blk.rect[0], blk.rect[2], blk.rect[1])
+                        if op is None and shift <= 0.5 and not overflow_triggered:
+                            untouched_blocks.append(blk)
+                            continue
+
+                        redact_text_rects.append(pymupdf.Rect(blk.rect))
+                        if op is not None and not op.new_text.strip():
+                            continue
+                        if op is not None:
+                            tx0, tx1 = eff_bounds_by_id.get(op.block_id, (op.target_rect[0], op.target_rect[2]))
+                        else:
+                            tx0, tx1 = _expand_block_bounds(
+                                blk.rect, blk.align, blk.html, blk.font_size, blk.block_id, blk.plain_text
+                            )
+                        ty0 = (op.target_rect[1] if op else blk.rect[1]) + shift
+                        w = max(40.0, tx1 - tx0)
+                        h_html = op.new_html if op else blk.html
+                        h_plain = op.new_text if op else blk.plain_text
+                        h_font = op.font_family if op else blk.font_family
+                        h_size = op.font_size if op else blk.font_size
+                        h_color = op.color_hex if op else blk.color_hex
+                        h_ratio = op.line_height_ratio if op else blk.line_height_ratio
+                        h_align = _detect_html_align(h_html, fallback="left" if op is not None else blk.align)
+
+                        _place_or_split(
+                            _PlacedFlowItem(
+                                kind="html",
+                                x0=tx0,
+                                y0=ty0,
+                                x1=tx1,
+                                y1=ty0 + measure_html_height(h_html, w),
+                                html=h_html,
+                                plain_text=h_plain,
+                                font_family=h_font,
+                                font_size=h_size,
+                                color_hex=h_color,
+                                line_height_ratio=h_ratio,
+                                align=h_align,
+                                base_page_idx=p_idx,
+                                base_block_id=blk.block_id,
+                                base_rect=blk.rect,
+                                full_edit_html=h_html,
+                                full_edit_text=h_plain,
+                            ),
+                            w,
+                        )
+
+                    elif kind == "image":
+                        img_info: dict = payload  # type: ignore[assignment]
+                        ib = img_info["bbox"]
+                        ix0, iy0, ix1, iy1 = float(ib[0]), float(ib[1]), float(ib[2]), float(ib[3])
+                        shift = _cumulative_shift(ix0, ix1, iy0)
+                        if shift <= 0.5 and not overflow_triggered:
+                            continue
+                        img_bytes = _extract_image_png_bytes(doc, page, img_info)
+                        if not img_bytes:
+                            continue
+                        old_rect = pymupdf.Rect(ix0, iy0, ix1, iy1)
+                        ih = iy1 - iy0
+                        new_y0 = iy0 + shift
+                        if overflow_triggered or (new_y0 + ih) > safe_bottom:
+                            overflow_triggered = True
+                            moved_image_payloads.append((old_rect, b"", old_rect))
+                            next_incoming.append(
+                                _PlacedFlowItem(kind="image", x0=ix0, y0=0.0, x1=ix1, y1=ih, image_bytes=img_bytes)
+                            )
+                        else:
+                            moved_image_payloads.append((old_rect, img_bytes, pymupdf.Rect(ix0, new_y0, ix1, new_y0 + ih)))
+
+                    elif kind == "new_op":
+                        op = payload  # type: ignore[assignment]
+                        if not op.new_text.strip():
+                            continue
+                        shift = _cumulative_shift(op.target_rect[0], op.target_rect[2], op.target_rect[1])
+                        w = max(40.0, op.target_rect[2] - op.target_rect[0])
+                        h = measure_html_height(op.new_html, w)
+                        ty0 = op.target_rect[1] + shift
+                        _place_or_split(
+                            _PlacedFlowItem(
+                                kind="html",
+                                x0=op.target_rect[0],
+                                y0=ty0,
+                                x1=op.target_rect[2],
+                                y1=ty0 + h,
+                                html=op.new_html,
+                                plain_text=op.new_text,
+                                font_family=op.font_family,
+                                font_size=op.font_size,
+                                color_hex=op.color_hex,
+                                line_height_ratio=op.line_height_ratio,
+                                align=_detect_html_align(op.new_html),
+                                base_page_idx=op.page_idx,
+                                base_block_id=op.block_id,
+                                base_rect=op.orig_rect,
+                                full_edit_html=op.new_html,
+                                full_edit_text=op.new_text,
+                                is_new_block=True,
+                            ),
+                            w,
+                        )
+
+                for op in matched_edits.values():
+                    r = pymupdf.Rect(op.orig_rect)
+                    if not any(abs(r.y0 - rr.y0) < 2 and abs(r.x0 - rr.x0) < 2 for rr in redact_text_rects):
+                        redact_text_rects.append(r)
+                    if op.block_id not in consumed_edit_ids and op.new_text.strip():
+                        w = max(40.0, op.target_rect[2] - op.target_rect[0])
+                        h = measure_html_height(op.new_html, w)
+                        shift = _cumulative_shift(op.target_rect[0], op.target_rect[2], op.target_rect[1])
+                        ty0 = op.target_rect[1] + shift
+                        _place_or_split(
+                            _PlacedFlowItem(
+                                kind="html",
+                                x0=op.target_rect[0],
+                                y0=ty0,
+                                x1=op.target_rect[2],
+                                y1=ty0 + h,
+                                html=op.new_html,
+                                plain_text=op.new_text,
+                                font_family=op.font_family,
+                                font_size=op.font_size,
+                                color_hex=op.color_hex,
+                                line_height_ratio=op.line_height_ratio,
+                                align=_detect_html_align(op.new_html),
+                                base_page_idx=op.page_idx,
+                                base_block_id=op.block_id,
+                                base_rect=op.orig_rect,
+                                full_edit_html=op.new_html,
+                                full_edit_text=op.new_text,
+                                is_new_block=op.is_new_block,
+                            ),
+                            w,
+                        )
+
+                if moved_image_payloads:
+                    for old_rect, _, _ in moved_image_payloads:
+                        rr = old_rect * derot_m if derot_m is not None else old_rect
+                        page.add_redact_annot(rr)
+                    page.apply_redactions(
+                        images=pymupdf.PDF_REDACT_IMAGE_REMOVE,
+                        graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
+                    )
+
+                if redact_text_rects:
+                    for rr in redact_text_rects:
+                        raw_rr = rr * derot_m if derot_m is not None else rr
+                        page.add_redact_annot(raw_rr)
+                    page.apply_redactions(
+                        images=pymupdf.PDF_REDACT_IMAGE_NONE,
+                        graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
+                    )
+
+                has_draw_items = any(bool(img_b) for _, img_b, _ in moved_image_payloads) or any(
+                    (it.kind == "image" and bool(it.image_bytes)) or (it.kind == "html" and bool(it.html.strip()))
+                    for it in placed_items
+                )
+                if rot and has_draw_items:
+                    disp = page.rect
+                    td = pymupdf.open()
+                    try:
+                        tp = td.new_page(width=disp.width, height=disp.height)
+                        preview_list = self._render_text_edit_items_on_page(
+                            tp, page_h, p_idx, untouched_blocks, moved_image_payloads, placed_items
+                        )
+                        page.show_pdf_page(disp * derot_m, td, 0, rotate=rot)
+                    finally:
+                        td.close()
+                else:
+                    preview_list = self._render_text_edit_items_on_page(
+                        page, page_h, p_idx, untouched_blocks, moved_image_payloads, placed_items
+                    )
+                self._preview_flow_blocks[p_idx] = preview_list
+
+                incoming_queue = next_incoming
+                p_idx += 1
+
+            try:
+                doc.subset_fonts()
+            except Exception:
+                pass
+            edited_source_text = "\n".join(
+                f"{op.new_text}\n{html_lib.unescape(re.sub(r'<[^>]+>', ' ', op.new_html))}"
+                for ops in self.in_place_edits.values()
+                for op in ops.values()
+            )
+            repair_pdf_tounicode_cmaps(doc, source_text=edited_source_text, skip_xrefs=pre_tounicode_xrefs)
+            return doc.tobytes(deflate=True, garbage=3)
+        finally:
+            doc.close()
 
     def _get_preview_doc(self) -> pymupdf.Document:
         if self._working_doc is not None:
@@ -1415,3 +1965,905 @@ class PDFDocumentEngine:
     def remove_form_value(self, page_idx: int, widget_idx: int) -> None:
         self.form_values.pop((page_idx, widget_idx), None)
         self.invalidate_cache()
+
+    def extract_text_blocks(self, page_idx: int, use_base: bool = False) -> list[TextBlock]:
+        """Extract clean structural paragraph/heading blocks with healed text and rich HTML."""
+        if not use_base and page_idx in self._text_blocks_cache:
+            return self._text_blocks_cache[page_idx]
+
+        if not use_base and any(v for v in self.in_place_edits.values()):
+            self._get_preview_doc()
+            if page_idx in self._preview_flow_blocks:
+                mapped = self._preview_flow_blocks[page_idx]
+                self._text_blocks_cache[page_idx] = mapped
+                return mapped
+
+        doc = self.get_base_doc() if use_base else self._get_preview_doc()
+        try:
+            if page_idx < 0 or page_idx >= len(doc):
+                return []
+            page = doc[page_idx]
+            raw_dict = page.get_text("dict", flags=pymupdf.TEXTFLAGS_TEXT)
+            rot_m = page.rotation_matrix if (page.rotation % 360) else None
+            rot_lin = (
+                pymupdf.Matrix(rot_m.a, rot_m.b, rot_m.c, rot_m.d, 0, 0)
+                if rot_m is not None
+                else None
+            )
+            page_w, bg_fills, page_links = self._extract_page_visual_meta(page)
+        finally:
+            if use_base:
+                doc.close()
+
+        blocks: list[TextBlock] = []
+        for b_idx, blk in enumerate(raw_dict.get("blocks", [])):
+            if blk.get("type") != 0:
+                continue
+            lines = [
+                ln for ln in blk.get("lines", []) if self._is_horizontal_line(ln, rot_lin)
+            ]
+            if not lines:
+                continue
+            if rot_m is not None:
+                lines = self._transform_dict_lines_to_display(lines, rot_m)
+
+            sub_groups = self._split_block_on_heading_change(lines)
+            for s_idx, group_lines in enumerate(sub_groups):
+                tb = self._build_text_block(
+                    page_idx,
+                    f"p{page_idx}_b{b_idx}_{s_idx}",
+                    group_lines,
+                    page_width=page_w,
+                    bg_fills=bg_fills,
+                    page_links=page_links,
+                )
+                if tb is not None:
+                    if not use_base and page_idx in self._preview_bates_boxes:
+                        b_label, b_rect = self._preview_bates_boxes[page_idx]
+                        if tb.plain_text.strip() == b_label.strip() and pymupdf.Rect(tb.rect).intersects(
+                            pymupdf.Rect(b_rect)
+                        ):
+                            continue
+                    blocks.append(tb)
+
+        if rot_m is not None:
+            blocks.sort(key=lambda b: (round(b.rect[1] / 4.0), b.rect[0]))
+
+        if not use_base:
+            self._text_blocks_cache[page_idx] = blocks
+        return blocks
+
+    @staticmethod
+    def _transform_dict_lines_to_display(lines: list[dict], rm: pymupdf.Matrix) -> list[dict]:
+        mapped: list[dict] = []
+        for ln in lines:
+            nl = dict(ln)
+            lb = pymupdf.Rect(ln["bbox"]) * rm
+            nl["bbox"] = (float(lb.x0), float(lb.y0), float(lb.x1), float(lb.y1))
+            new_spans: list[dict] = []
+            for sp in ln.get("spans", []):
+                ns = dict(sp)
+                sb = sp.get("bbox")
+                if sb:
+                    sr = pymupdf.Rect(sb) * rm
+                    ns["bbox"] = (float(sr.x0), float(sr.y0), float(sr.x1), float(sr.y1))
+                new_spans.append(ns)
+            nl["spans"] = new_spans
+            mapped.append(nl)
+        mapped.sort(key=lambda l: (round(float(l["bbox"][1]) / 3.0), float(l["bbox"][0])))
+        return mapped
+
+    @staticmethod
+    def _is_horizontal_line(ln: dict, rot_lin: pymupdf.Matrix | None = None) -> bool:
+        d = ln.get("dir", (1.0, 0.0))
+        pt = pymupdf.Point(float(d[0]), float(d[1]))
+        if rot_lin is not None:
+            pt = pt * rot_lin
+        return pt.x >= 0.7 and abs(pt.y) < 0.5
+
+    def _split_block_on_heading_change(self, lines: list[dict]) -> list[list[dict]]:
+        def _line_text(ln: dict) -> str:
+            return "".join(s.get("text", "") for s in ln.get("spans", [])).strip()
+
+        def _line_size(ln: dict) -> float:
+            sizes = [float(s.get("size", 12.0)) for s in ln.get("spans", []) if s.get("text", "").strip()]
+            return max(sizes) if sizes else 12.0
+
+        non_empty = [ln for ln in lines if _line_text(ln)]
+        if len(non_empty) <= 1:
+            return [non_empty] if non_empty else []
+
+        groups: list[list[dict]] = [[non_empty[0]]]
+        prev_size = _line_size(non_empty[0])
+        for ln in non_empty[1:]:
+            cur_size = _line_size(ln)
+            if abs(cur_size - prev_size) >= 1.8:
+                groups.append([ln])
+            else:
+                groups[-1].append(ln)
+            prev_size = cur_size
+        return groups
+
+    @staticmethod
+    def _hex_luminance(hex_color: str) -> float:
+        c = (hex_color or "#000000").strip().lstrip("#")
+        if len(c) != 6:
+            return 0.0
+        try:
+            r = int(c[0:2], 16) / 255.0
+            g = int(c[2:4], 16) / 255.0
+            b = int(c[4:6], 16) / 255.0
+            return 0.299 * r + 0.587 * g + 0.114 * b
+        except ValueError:
+            return 0.0
+
+    @classmethod
+    def _extract_page_visual_meta(
+        cls, page: pymupdf.Page
+    ) -> tuple[
+        float,
+        list[tuple[tuple[float, float, float, float], str]],
+        list[tuple[tuple[float, float, float, float], str]],
+    ]:
+        page_w = float(page.rect.width)
+        rot_m = page.rotation_matrix if (page.rotation % 360) else None
+        bg_fills: list[tuple[tuple[float, float, float, float], str]] = []
+        try:
+            for d in page.get_drawings():
+                fill = d.get("fill")
+                r = d.get("rect")
+                if not fill or r is None or len(fill) < 3:
+                    continue
+                if rot_m is not None:
+                    r = pymupdf.Rect(r) * rot_m
+                if float(r.width) < 10.0 or float(r.height) < 6.0:
+                    continue
+                hx = "#{:02x}{:02x}{:02x}".format(
+                    max(0, min(255, int(round(float(fill[0]) * 255)))),
+                    max(0, min(255, int(round(float(fill[1]) * 255)))),
+                    max(0, min(255, int(round(float(fill[2]) * 255)))),
+                )
+                if cls._hex_luminance(hx) < 0.85:
+                    bg_fills.append(((float(r.x0), float(r.y0), float(r.x1), float(r.y1)), hx))
+        except Exception:
+            pass
+        page_links: list[tuple[tuple[float, float, float, float], str]] = []
+        try:
+            for lk in page.get_links():
+                uri = lk.get("uri")
+                fr = lk.get("from")
+                if uri and fr is not None:
+                    page_links.append(((float(fr.x0), float(fr.y0), float(fr.x1), float(fr.y1)), str(uri)))
+        except Exception:
+            pass
+        return page_w, bg_fills, page_links
+
+    def _build_text_block(
+        self,
+        page_idx: int,
+        block_id: str,
+        lines: list[dict],
+        *,
+        page_width: float = 0.0,
+        bg_fills: list[tuple[tuple[float, float, float, float], str]] | None = None,
+        page_links: list[tuple[tuple[float, float, float, float], str]] | None = None,
+    ) -> TextBlock | None:
+        all_spans: list[dict] = []
+        x0 = y0 = float("inf")
+        x1 = y1 = float("-inf")
+        plain_lines: list[str] = []
+        line_boxes: list[tuple[float, float, float, float]] = []
+
+        for ln in lines:
+            lx0, ly0, lx1, ly1 = ln["bbox"]
+            line_chars = "".join(s.get("text", "") for s in ln.get("spans", []))
+            if not line_chars.strip():
+                continue
+            x0 = min(x0, lx0)
+            y0 = min(y0, ly0)
+            x1 = max(x1, lx1)
+            y1 = max(y1, ly1)
+            line_boxes.append((float(lx0), float(ly0), float(lx1), float(ly1)))
+            plain_lines.append(heal_pdf_text(line_chars).strip())
+            for sp in ln.get("spans", []):
+                if sp.get("text"):
+                    all_spans.append(sp)
+
+        if not all_spans or not plain_lines:
+            return None
+
+        mono_chars = 0
+        all_chars = 0
+        for sp in all_spans:
+            n_ch = len(sp.get("text", "").strip())
+            all_chars += n_ch
+            sp_fam, _, _ = resolve_pdf_font_name(sp.get("font", ""), int(sp.get("flags", 0)))
+            if (int(sp.get("flags", 0)) & 8) or "mono" in sp_fam.lower() or "courier" in sp_fam.lower():
+                mono_chars += n_ch
+        is_mono_block = all_chars > 0 and (mono_chars / all_chars) >= 0.60
+        blk_w = max(1.0, float(x1 - x0))
+        short_internal = (
+            sum(1 for lb in line_boxes[:-1] if (lb[2] - x0) < blk_w * 0.72)
+            if len(line_boxes) >= 2
+            else 0
+        )
+        preserve_lines = is_mono_block or short_internal >= 1
+
+        if preserve_lines:
+            joined_plain = "\n".join(plain_lines)
+        else:
+            joined_plain = ""
+            for part in plain_lines:
+                if not joined_plain:
+                    joined_plain = part
+                elif joined_plain.endswith(("-", "–", "—")):
+                    joined_plain += part
+                else:
+                    joined_plain += " " + part
+
+        font_weights: dict[str, int] = {}
+        color_weights: dict[str, int] = {}
+        size_weights: dict[float, int] = {}
+        bold_chars = italic_chars = total_chars = 0
+
+        for sp in all_spans:
+            t = heal_pdf_text(sp.get("text", "")).strip()
+            ln_len = len(t)
+            if not ln_len:
+                continue
+            total_chars += ln_len
+            flags = int(sp.get("flags", 0))
+            fam, is_b, is_i = resolve_pdf_font_name(sp.get("font", ""), flags)
+            is_b = is_b or bool(flags & 16)
+            is_i = is_i or bool(flags & 2)
+            if is_b:
+                bold_chars += ln_len
+            if is_i:
+                italic_chars += ln_len
+            font_weights[fam] = font_weights.get(fam, 0) + ln_len
+            c_int = int(sp.get("color", 0))
+            c_hex = f"#{c_int:06x}"
+            color_weights[c_hex] = color_weights.get(c_hex, 0) + ln_len
+            sz = round(float(sp.get("size", 12.0)), 1)
+            size_weights[sz] = size_weights.get(sz, 0) + ln_len
+
+        dom_font = max(font_weights, key=font_weights.get) if font_weights else "Liberation Sans"
+        dom_color = max(color_weights, key=color_weights.get) if color_weights else "#000000"
+        dom_size = max(size_weights, key=size_weights.get) if size_weights else 12.0
+        dom_bold = total_chars > 0 and (bold_chars / total_chars) >= 0.5
+        dom_italic = total_chars > 0 and (italic_chars / total_chars) >= 0.5
+
+        steps = [
+            lines[i]["bbox"][1] - lines[i - 1]["bbox"][1]
+            for i in range(1, len(lines))
+            if (lines[i]["bbox"][1] - lines[i - 1]["bbox"][1]) > 0
+        ]
+        if steps and dom_size > 0:
+            med_step = sorted(steps)[len(steps) // 2]
+            lh_ratio = max(1.05, min(1.85, med_step / dom_size))
+        else:
+            lh_ratio = 1.22
+
+        dom_align = "left"
+        if page_width > 0 and line_boxes:
+            all_mid_centered = all(
+                abs(((lb[0] + lb[2]) / 2.0) - (page_width / 2.0)) <= 22.0
+                and lb[0] > page_width * 0.14
+                and (page_width - lb[2]) > page_width * 0.14
+                for lb in line_boxes
+            )
+            if all_mid_centered:
+                if len(line_boxes) == 1:
+                    dom_align = "center"
+                else:
+                    x0_spread = max(lb[0] for lb in line_boxes) - min(lb[0] for lb in line_boxes)
+                    x1_spread = max(lb[2] for lb in line_boxes) - min(lb[2] for lb in line_boxes)
+                    if not (x0_spread < 2.0 and x1_spread > 12.0):
+                        dom_align = "center"
+            if dom_align == "left" and all(
+                lb[0] > page_width * 0.50 and (page_width - lb[2]) < page_width * 0.14
+                for lb in line_boxes
+            ):
+                if len(line_boxes) == 1 or (max(lb[2] for lb in line_boxes) - min(lb[2] for lb in line_boxes)) < 6.0:
+                    dom_align = "right"
+
+        bg_color_hex = ""
+        if bg_fills:
+            blk_rect = pymupdf.Rect(x0, y0, x1, y1)
+            blk_area = max(1.0, blk_rect.get_area())
+            area_by_hex: dict[str, float] = {}
+            for f_rect, f_hex in bg_fills:
+                inter = blk_rect & pymupdf.Rect(f_rect)
+                if not inter.is_empty:
+                    area_by_hex[f_hex] = area_by_hex.get(f_hex, 0.0) + inter.get_area()
+            if area_by_hex:
+                best_hex, best_area = max(area_by_hex.items(), key=lambda kv: kv[1])
+                dom_light = self._hex_luminance(dom_color) > 0.78
+                bg_dark = self._hex_luminance(best_hex) < 0.55
+                if (bg_dark and best_area >= 0.30 * blk_area) or (
+                    dom_light and bg_dark and best_area >= 0.12 * blk_area
+                ):
+                    bg_color_hex = best_hex
+
+        html_runs: list[str] = []
+        for ln in lines:
+            merged_spans: list[tuple[bool, bool, str, str, list[str]]] = []
+            for sp in ln.get("spans", []):
+                sp_txt = sp.get("text", "")
+                if not sp_txt:
+                    continue
+                flags = int(sp.get("flags", 0))
+                _fam, is_b, is_i = resolve_pdf_font_name(sp.get("font", ""), flags)
+                is_b = is_b or bool(flags & 16)
+                is_i = is_i or bool(flags & 2)
+                c_hex = f"#{int(sp.get('color', 0)):06x}".lower()
+                sp_uri = ""
+                if page_links:
+                    sb = sp.get("bbox")
+                    if sb:
+                        cx = (float(sb[0]) + float(sb[2])) / 2.0
+                        cy = (float(sb[1]) + float(sb[3])) / 2.0
+                        for lr, luri in page_links:
+                            if lr[0] <= cx <= lr[2] and lr[1] <= cy <= lr[3]:
+                                sp_uri = luri
+                                break
+                if merged_spans and merged_spans[-1][:4] == (is_b, is_i, c_hex, sp_uri):
+                    merged_spans[-1][4].append(sp_txt)
+                else:
+                    merged_spans.append((is_b, is_i, c_hex, sp_uri, [sp_txt]))
+
+            line_html = []
+            for is_b, is_i, c_hex, sp_uri, parts in merged_spans:
+                raw_txt = heal_pdf_text("".join(parts))
+                if not raw_txt:
+                    continue
+                frag = html_lib.escape(raw_txt)
+                if preserve_lines and "  " in raw_txt:
+                    frag = re.sub(r" {2,}", lambda m: "&nbsp;" * (len(m.group(0)) - 1) + " ", frag)
+                if is_b != dom_bold:
+                    frag = f"<b>{frag}</b>" if is_b else f'<span style="font-weight:normal;">{frag}</span>'
+                if is_i != dom_italic:
+                    frag = f"<i>{frag}</i>" if is_i else f'<span style="font-style:normal;">{frag}</span>'
+                if sp_uri:
+                    frag = f'<a href="{html_lib.escape(sp_uri)}" style="color:{c_hex};">{frag}</a>'
+                elif c_hex != dom_color.lower():
+                    frag = f'<span style="color:{c_hex};">{frag}</span>'
+                line_html.append(frag)
+            joined_line = "".join(line_html).strip()
+            if joined_line:
+                if html_runs:
+                    if preserve_lines:
+                        html_runs.append("<br/>")
+                    elif not html_runs[-1].endswith("-"):
+                        html_runs.append(" ")
+                html_runs.append(joined_line)
+
+        inner_html = "".join(html_runs)
+        if dom_bold:
+            inner_html = f"<b>{inner_html}</b>"
+        if dom_italic:
+            inner_html = f"<i>{inner_html}</i>"
+        p_styles: list[str] = []
+        if dom_align != "left":
+            p_styles.append(f"text-align:{dom_align};")
+        if bg_color_hex:
+            p_styles.append(f"background-color:{bg_color_hex};")
+        p_attr = f' style="{"".join(p_styles)}"' if p_styles else ""
+        div_extra = f"background-color:{bg_color_hex};" if bg_color_hex else ""
+        rich_html = (
+            f"<div style=\"font-family:'{html_lib.escape(dom_font)}',sans-serif;"
+            f'font-size:{dom_size:.1f}pt;color:{dom_color};line-height:{lh_ratio:.2f};{div_extra}">'
+            f"<p{p_attr}>{inner_html}</p></div>"
+        )
+
+        return TextBlock(
+            block_id=block_id,
+            page_idx=page_idx,
+            rect=(float(x0), float(y0), float(x1), float(y1)),
+            plain_text=joined_plain,
+            html=rich_html,
+            font_family=dom_font,
+            font_size=dom_size,
+            is_bold=dom_bold,
+            is_italic=dom_italic,
+            color_hex=dom_color,
+            line_height_ratio=lh_ratio,
+            align=dom_align,
+            base_page_idx=page_idx,
+            base_block_id=block_id,
+            base_rect=(float(x0), float(y0), float(x1), float(y1)),
+        )
+
+    def _block_to_clean_html(self, blk: TextBlock) -> str:
+        return blk.html
+
+    def find_block_at(self, page_idx: int, pt_x: float, pt_y: float) -> TextBlock | None:
+        """Locate the text block containing or closest to (pt_x, pt_y) in PDF points."""
+        blocks = self.extract_text_blocks(page_idx)
+        best: TextBlock | None = None
+        best_key: tuple[int, int, float, int] | None = None
+        for idx, blk in enumerate(blocks):
+            x0, y0, x1, y1 = blk.rect
+            if (x0 - 6) <= pt_x <= (x1 + 6) and (y0 - 4) <= pt_y <= (y1 + 4):
+                exact = 1 if (x0 <= pt_x <= x1 and y0 <= pt_y <= y1) else 0
+                is_new = 1 if getattr(blk, "is_new_block", False) else 0
+                area = max(1.0, (x1 - x0) * (y1 - y0))
+                key = (exact, is_new, -area, idx)
+                if best_key is None or key > best_key:
+                    best = blk
+                    best_key = key
+        return best
+
+    def set_in_place_edit(self, edit: TextEditOp) -> None:
+        prev = self.in_place_edits.get(edit.page_idx, {}).get(edit.block_id)
+        if not edit.is_new_block and ((prev is not None and prev.is_new_block) or edit.block_id.startswith("new_")):
+            edit.is_new_block = True
+        self.in_place_edits.setdefault(edit.page_idx, {})[edit.block_id] = edit
+        self.invalidate_cache()
+
+    def remove_in_place_edit(self, page_idx: int, block_id: str) -> TextEditOp | None:
+        page_map = self.in_place_edits.get(page_idx)
+        if not page_map or block_id not in page_map:
+            return None
+        removed = page_map.pop(block_id)
+        if not page_map:
+            self.in_place_edits.pop(page_idx, None)
+        self.invalidate_cache()
+        return removed
+
+    def count_block_matches(
+        self, query: str, case_sensitive: bool = False, whole_word: bool = False
+    ) -> int:
+        """Count editable occurrences of query across all PDF text blocks."""
+        q = query or ""
+        if not q.strip() or not self.base_pdf_bytes or self.needs_password:
+            return 0
+        pat = compile_text_pattern(q, case_sensitive=case_sensitive, whole_word=whole_word)
+        total = 0
+        for pno in range(self.page_count):
+            for blk in self.extract_text_blocks(pno):
+                txt = blk.full_edit_text if blk.full_edit_text is not None else blk.plain_text
+                total += len(pat.findall((txt or "").replace("\xa0", " ")))
+        return total
+
+    def replace_text_in_blocks(
+        self,
+        query: str,
+        replacement: str,
+        case_sensitive: bool = False,
+        whole_word: bool = False,
+        replace_all: bool = True,
+        start_page: int = 0,
+        target_rect: tuple[float, float, float, float] | None = None,
+        match_index: int = 0,
+    ) -> tuple[list[tuple[TextEditOp, TextEditOp | None]], int]:
+        """Replace vector text occurrences inside structural TextBlocks while preserving formatting."""
+        q = query or ""
+        if not q or not self.base_pdf_bytes or self.needs_password:
+            return [], 0
+        total_pages = self.page_count
+        if total_pages <= 0:
+            return [], 0
+
+        pat = compile_text_pattern(q, case_sensitive=case_sensitive, whole_word=whole_word)
+        start = max(0, min(start_page, total_pages - 1))
+        page_order = list(range(start, total_pages)) + list(range(0, start))
+
+        planned: list[tuple[TextEditOp, TextEditOp | None]] = []
+        seen_keys: set[tuple[int, str]] = set()
+        total_count = 0
+
+        for pno in page_order:
+            blocks = self.extract_text_blocks(pno)
+            t_rect = pymupdf.Rect(target_rect) if (not replace_all and target_rect is not None and pno == start) else None
+            if t_rect is not None:
+                blocks = sorted(blocks, key=lambda b: (0 if pymupdf.Rect(b.rect).intersects(t_rect) else 1))
+            for blk in blocks:
+                target_page_idx = blk.base_page_idx if blk.base_page_idx >= 0 else pno
+                target_block_id = blk.base_block_id or blk.block_id
+                if (target_page_idx, target_block_id) in seen_keys:
+                    continue
+                src_html = blk.full_edit_html if blk.full_edit_html is not None else blk.html
+                src_text = blk.full_edit_text if blk.full_edit_text is not None else blk.plain_text
+                use_match_idx = (
+                    match_index
+                    if (t_rect is not None and pymupdf.Rect(blk.rect).intersects(t_rect))
+                    else 0
+                )
+                new_html, n_hits = _replace_in_html_text(
+                    src_html, pat, replacement, replace_all=replace_all, match_index=use_match_idx
+                )
+                if n_hits <= 0:
+                    continue
+                seen_keys.add((target_page_idx, target_block_id))
+                new_plain = _html_to_plain_text(new_html)
+                target_base_rect = blk.base_rect or blk.rect
+                prev_op = self.in_place_edits.get(target_page_idx, {}).get(target_block_id)
+                is_new = bool(
+                    blk.is_new_block
+                    or (prev_op is not None and prev_op.is_new_block)
+                    or target_block_id.startswith("new_")
+                )
+                op = TextEditOp(
+                    edit_id=uuid.uuid4().hex[:10],
+                    page_idx=target_page_idx,
+                    orig_rect=target_base_rect,
+                    target_rect=target_base_rect,
+                    original_text=prev_op.original_text if prev_op is not None else src_text,
+                    original_html=prev_op.original_html if prev_op is not None else src_html,
+                    new_text=new_plain,
+                    new_html=new_html,
+                    font_family=blk.font_family,
+                    font_size=blk.font_size,
+                    color_hex=blk.color_hex,
+                    line_height_ratio=blk.line_height_ratio,
+                    reflow_enabled=True,
+                    is_new_block=is_new,
+                    block_id=target_block_id,
+                )
+                planned.append((op, prev_op))
+                total_count += n_hits
+                if not replace_all:
+                    break
+            if not replace_all and planned:
+                break
+
+        if planned:
+            for op, _prev in planned:
+                self.in_place_edits.setdefault(op.page_idx, {})[op.block_id] = op
+            self.invalidate_cache()
+        return planned, total_count
+
+    @staticmethod
+    def _get_page_images_display_info(page: pymupdf.Page) -> list[dict]:
+        infos = page.get_image_info(xrefs=True)
+        rot = int(page.rotation or 0) % 360
+        if not rot or not infos:
+            return infos
+        rot_m = page.rotation_matrix
+        out: list[dict] = []
+        for info in infos:
+            copy_info = dict(info)
+            ib = info.get("bbox")
+            if ib and len(ib) >= 4:
+                r = pymupdf.Rect(ib) * rot_m
+                copy_info["bbox"] = (float(r.x0), float(r.y0), float(r.x1), float(r.y1))
+            out.append(copy_info)
+        return out
+
+    @staticmethod
+    def _render_text_edit_items_on_page(
+        target_page: pymupdf.Page,
+        page_h: float,
+        p_idx: int,
+        untouched_blocks: list[TextBlock],
+        moved_image_payloads: list[tuple[pymupdf.Rect, bytes, pymupdf.Rect]],
+        placed_items: list[_PlacedFlowItem],
+    ) -> list[TextBlock]:
+        for _, img_bytes, new_rect in moved_image_payloads:
+            if img_bytes:
+                target_page.insert_image(new_rect, stream=img_bytes)
+
+        preview_list: list[TextBlock] = list(untouched_blocks)
+        for item in placed_items:
+            if item.kind == "image" and item.image_bytes:
+                target_page.insert_image(pymupdf.Rect(item.x0, item.y0, item.x1, item.y1), stream=item.image_bytes)
+            elif item.kind == "html" and item.html.strip():
+                w = max(40.0, item.x1 - item.x0)
+                h = max(16.0, (item.y1 - item.y0) + 8.0)
+                target = pymupdf.Rect(item.x0, item.y0, item.x0 + w, min(page_h - 8.0, item.y0 + h))
+                item_css, item_arch = get_font_resources_for_html(item.html)
+                target_page.insert_htmlbox(target, item.html, css=item_css, archive=item_arch)
+                if item.base_block_id:
+                    preview_list.append(
+                        TextBlock(
+                            block_id=item.base_block_id,
+                            page_idx=p_idx,
+                            rect=(item.x0, item.y0, item.x0 + w, min(page_h - 8.0, item.y1)),
+                            plain_text=item.full_edit_text or item.plain_text,
+                            html=item.full_edit_html or item.html,
+                            font_family=item.font_family,
+                            font_size=item.font_size,
+                            is_bold=False,
+                            is_italic=False,
+                            color_hex=item.color_hex,
+                            line_height_ratio=item.line_height_ratio,
+                            align=_detect_html_align(item.full_edit_html or item.html, fallback=item.align),
+                            base_page_idx=item.base_page_idx if item.base_page_idx >= 0 else p_idx,
+                            base_block_id=item.base_block_id,
+                            base_rect=item.base_rect or (item.x0, item.y0, item.x1, item.y1),
+                            full_edit_html=item.full_edit_html,
+                            full_edit_text=item.full_edit_text,
+                            is_new_block=item.is_new_block,
+                        )
+                    )
+        return preview_list
+
+    def get_base_page_count(self) -> int:
+        doc = pymupdf.open(stream=self.base_pdf_bytes, filetype="pdf")
+        try:
+            return len(doc)
+        finally:
+            doc.close()
+
+    @staticmethod
+    def _apply_redactions_to_page(page: pymupdf.Page, redacts: list[RedactionBox]) -> None:
+        if not redacts:
+            return
+        rot = int(page.rotation or 0) % 360
+        derot_m = page.derotation_matrix if rot else None
+        for rb in redacts:
+            rr = pymupdf.Rect(rb.rect) * derot_m if derot_m is not None else pymupdf.Rect(rb.rect)
+            page.add_redact_annot(rr, fill=(0, 0, 0))
+        page.apply_redactions(
+            images=pymupdf.PDF_REDACT_IMAGE_REMOVE,
+            graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED,
+        )
+
+    def _render_page_overlays_on_page(self, target_page: pymupdf.Page, page_idx: int) -> None:
+        for wb in self.whiteouts.get(page_idx, []):
+            target_page.draw_rect(pymupdf.Rect(wb.rect), color=(1, 1, 1), fill=(1, 1, 1))
+
+        for mk in self.markups.get(page_idx, []):
+            col = _hex_to_rgb01(mk.color_hex)
+            for r in mk.rects:
+                rect = pymupdf.Rect(r)
+                if mk.markup_type == "highlight":
+                    target_page.draw_rect(rect, color=None, fill=col, fill_opacity=mk.opacity)
+                elif mk.markup_type == "underline":
+                    y = rect.y1 - 1.5
+                    target_page.draw_line((rect.x0, y), (rect.x1, y), color=col, width=1.6)
+                elif mk.markup_type == "strikethrough":
+                    y = (rect.y0 + rect.y1) / 2.0
+                    target_page.draw_line((rect.x0, y), (rect.x1, y), color=col, width=1.6)
+
+        for st in self.ink_strokes.get(page_idx, []):
+            if len(st.points) < 2:
+                continue
+            col = _hex_to_rgb01(st.color_hex)
+            pts = [pymupdf.Point(px, py) for px, py in st.points]
+            shape = target_page.new_shape()
+            shape.draw_polyline(pts)
+            shape.finish(
+                color=col,
+                width=st.stroke_width,
+                stroke_opacity=st.opacity,
+                lineCap=1,
+                lineJoin=1,
+            )
+            shape.commit()
+
+        for sh in self.shapes.get(page_idx, []):
+            col = _hex_to_rgb01(sh.color_hex)
+            r = pymupdf.Rect(sh.rect)
+            shape = target_page.new_shape()
+            if sh.shape_type == "rect":
+                shape.draw_rect(r)
+            elif sh.shape_type == "ellipse":
+                shape.draw_oval(r)
+            elif sh.shape_type in ("line", "arrow"):
+                p0 = pymupdf.Point(sh.rect[0], sh.rect[1])
+                p1 = pymupdf.Point(sh.rect[2], sh.rect[3])
+                shape.draw_line(p0, p1)
+                if sh.shape_type == "arrow":
+                    ang = math.atan2(p1.y - p0.y, p1.x - p0.x)
+                    head_len = max(8.0, sh.stroke_width * 3.2)
+                    for sign in (-1, 1):
+                        hx = p1.x - head_len * math.cos(ang + sign * 0.45)
+                        hy = p1.y - head_len * math.sin(ang + sign * 0.45)
+                        shape.draw_line(p1, pymupdf.Point(hx, hy))
+            shape.finish(color=col, width=sh.stroke_width, stroke_opacity=sh.opacity)
+            shape.commit()
+
+        for tb in self.text_boxes.get(page_idx, []):
+            r = pymupdf.Rect(tb.rect)
+            html_str = qt_html_to_clean_html(
+                tb.html,
+                default_font=tb.font_family,
+                default_size_pt=tb.font_size,
+                default_color=tb.color_hex,
+            )
+            tb_css, tb_arch = get_font_resources_for_html(html_str)
+            target_page.insert_htmlbox(r, html_str, css=tb_css, archive=tb_arch)
+
+        for stp in self.stamps.get(page_idx, []):
+            r = pymupdf.Rect(stp.rect)
+            if stp.kind == "image" and stp.image_bytes:
+                rot_deg = float(getattr(stp, "rotation", 0.0) or 0.0)
+                opac = max(0.05, min(1.0, float(getattr(stp, "opacity", 1.0))))
+                rem90 = abs(rot_deg % 90.0)
+                if (rem90 <= 1e-3 or abs(rem90 - 90.0) <= 1e-3) and opac >= 0.999:
+                    mupdf_rot = (-int(round(rot_deg / 90.0) * 90)) % 360
+                    target_r = r
+                    if mupdf_rot in (90, 270):
+                        cx, cy = (r.x0 + r.x1) / 2.0, (r.y0 + r.y1) / 2.0
+                        target_r = pymupdf.Rect(
+                            cx - r.height / 2.0,
+                            cy - r.width / 2.0,
+                            cx + r.height / 2.0,
+                            cy + r.width / 2.0,
+                        )
+                    target_page.insert_image(target_r, stream=stp.image_bytes, rotate=mupdf_rot, keep_proportion=False)
+                else:
+                    img_stream, target_r = _transform_image_overlay(stp.image_bytes, r, rot_deg, opac)
+                    target_page.insert_image(target_r, stream=img_stream, keep_proportion=False)
+            elif stp.kind in ("stamp", "watermark") and stp.text:
+                col = _hex_to_rgb01(stp.color_hex)
+                cx = (r.x0 + r.x1) / 2.0
+                cy = (r.y0 + r.y1) / 2.0
+                theta = math.radians(stp.rotation)
+                cos_t, sin_t = math.cos(theta), math.sin(theta)
+                if stp.kind == "stamp":
+                    hw, hh = max(4.0, r.width / 2.0), max(4.0, r.height / 2.0)
+                    corners = [
+                        pymupdf.Point(cx + lx * cos_t - ly * sin_t, cy + lx * sin_t + ly * cos_t)
+                        for lx, ly in [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)]
+                    ]
+                    shape = target_page.new_shape()
+                    shape.draw_polyline(corners)
+                    shape.finish(color=col, width=2.5, stroke_opacity=stp.opacity, closePath=True)
+                    shape.commit()
+                tw = pymupdf.TextWriter(target_page.rect)
+                font = resolve_mupdf_font(getattr(stp, "font_family", "Liberation Sans"), bold=True)
+                fsize = max(6.0, float(stp.font_size))
+                text_w = font.text_length(stp.text, fontsize=fsize)
+                max_w = max(12.0, r.width - (10.0 if stp.kind == "stamp" else 4.0))
+                while text_w > max_w and fsize > 6.0:
+                    fsize = max(6.0, fsize - 1.0)
+                    text_w = font.text_length(stp.text, fontsize=fsize)
+                lx = -(text_w / 2.0)
+                ly = fsize * 0.35
+                origin = pymupdf.Point(
+                    cx + lx * cos_t - ly * sin_t,
+                    cy + lx * sin_t + ly * cos_t,
+                )
+                mat = pymupdf.Matrix(cos_t, -sin_t, sin_t, cos_t, 0, 0)
+                tw.append(origin, stp.text, font=font, fontsize=fsize)
+                tw.write_text(target_page, color=col, opacity=stp.opacity, morph=(origin, mat))
+
+    def build_final_pdf_bytes(self) -> bytes:
+        """Bake all edits, annotations, notes, redactions, Bates, and bookmarks into vector PDF bytes."""
+        working_bytes = (
+            self.build_bytes_with_text_edits(self.base_pdf_bytes)
+            if any(v for v in self.in_place_edits.values())
+            else self.base_pdf_bytes
+        )
+        doc = pymupdf.open(stream=working_bytes, filetype="pdf")
+        try:
+            pre_tounicode_xrefs = collect_tounicode_xrefs(doc)
+            if self.form_values:
+                self._apply_form_values_to_doc(doc)
+
+            for page_idx in range(len(doc)):
+                page = doc[page_idx]
+                rot = int(page.rotation or 0) % 360
+                derot_m = page.derotation_matrix if rot else None
+
+                self._apply_redactions_to_page(page, self.redactions.get(page_idx, []))
+
+                has_overlays = any(
+                    bool(bucket.get(page_idx))
+                    for bucket in (
+                        self.whiteouts,
+                        self.markups,
+                        self.ink_strokes,
+                        self.shapes,
+                        self.text_boxes,
+                        self.stamps,
+                    )
+                )
+                if has_overlays:
+                    if rot:
+                        disp = page.rect
+                        td = pymupdf.open()
+                        try:
+                            tp = td.new_page(width=disp.width, height=disp.height)
+                            self._render_page_overlays_on_page(tp, page_idx)
+                            page.show_pdf_page(disp * derot_m, td, 0, rotate=rot)
+                        finally:
+                            td.close()
+                    else:
+                        self._render_page_overlays_on_page(page, page_idx)
+
+                for note in self.sticky_notes.get(page_idx, []):
+                    note_pt = (
+                        pymupdf.Point(note.x, note.y) * derot_m
+                        if derot_m is not None
+                        else pymupdf.Point(note.x, note.y)
+                    )
+                    annot = page.add_text_annot(note_pt, note.text, icon="Comment")
+                    if rot:
+                        cur_disp = annot.rect * page.rotation_matrix
+                        dx_d = note.x - float(cur_disp.x0)
+                        dy_d = note.y - float(cur_disp.y0)
+                        if abs(dx_d) > 1.0 or abs(dy_d) > 1.0:
+                            page.delete_annot(annot)
+                            corr_pt = pymupdf.Point(note.x + dx_d, note.y + dy_d) * derot_m
+                            annot = page.add_text_annot(corr_pt, note.text, icon="Comment")
+                    annot.set_info(title=note.author, content=note.text)
+                    if note.color_hex:
+                        annot.set_colors(stroke=_hex_to_rgb01(note.color_hex))
+                    if getattr(note, "locked", False):
+                        annot.set_flags(annot.flags | pymupdf.PDF_ANNOT_IS_LOCKED)
+                    annot.update()
+
+            if self.bates_config:
+                apply_bates_to_doc(doc, **self.bates_config)
+
+            if self.custom_bookmarks:
+                raw_toc = doc.get_toc(simple=True) or []
+                for title, p_idx in self.custom_bookmarks:
+                    if 0 <= p_idx < len(doc):
+                        raw_toc.append([1, title, p_idx + 1])
+                norm_toc: list[list] = []
+                prev_lvl = 0
+                for entry in raw_toc:
+                    if not isinstance(entry, (list, tuple)) or len(entry) < 3:
+                        continue
+                    lvl = max(1, int(entry[0]))
+                    lvl = 1 if not norm_toc else min(lvl, prev_lvl + 1)
+                    norm_toc.append([lvl, str(entry[1]), max(1, min(len(doc), int(entry[2])))])
+                    prev_lvl = lvl
+                if norm_toc:
+                    doc.set_toc(norm_toc)
+
+            try:
+                doc.subset_fonts()
+            except Exception:
+                pass
+            overlay_source_text = "\n".join(
+                [
+                    html_lib.unescape(re.sub(r"<[^>]+>", " ", f"{getattr(tb, 'plain_text', '')} {getattr(tb, 'html', '')}"))
+                    for tbs in self.text_boxes.values()
+                    for tb in tbs
+                ]
+                + [getattr(st, "text", "") for stps in self.stamps.values() for st in stps]
+            )
+            repair_pdf_tounicode_cmaps(doc, source_text=overlay_source_text, skip_xrefs=pre_tounicode_xrefs)
+            return doc.tobytes(deflate=True, garbage=3)
+        finally:
+            doc.close()
+
+    def apply_pending_redactions(self) -> int:
+        """Permanently burn all pending RedactionBox areas into base_pdf_bytes."""
+        total = sum(len(v) for v in self.redactions.values())
+        if total <= 0 or not self.base_pdf_bytes:
+            return 0
+
+        needs_text_bake = False
+        if any(v for v in self.in_place_edits.values()):
+            self._get_preview_doc()
+            for pno, rbs in self.redactions.items():
+                if not rbs:
+                    continue
+                if pno in self._modified_pages:
+                    needs_text_bake = True
+                    break
+                edits = self.in_place_edits.get(pno, {})
+                if any(
+                    pymupdf.Rect(op.target_rect or op.orig_rect).intersects(pymupdf.Rect(rb.rect))
+                    for rb in rbs
+                    for op in edits.values()
+                ):
+                    needs_text_bake = True
+                    break
+
+        src_bytes = self.base_pdf_bytes
+        if needs_text_bake:
+            src_bytes = self.build_bytes_with_text_edits(self.base_pdf_bytes)
+            self.in_place_edits.clear()
+
+        doc = pymupdf.open(stream=src_bytes, filetype="pdf")
+        try:
+            for page_idx, redacts in self.redactions.items():
+                if not redacts or not (0 <= page_idx < len(doc)):
+                    continue
+                self._apply_redactions_to_page(doc[page_idx], redacts)
+            out = doc.tobytes(deflate=True, garbage=3)
+        finally:
+            doc.close()
+        self.base_pdf_bytes = out
+        self.redactions.clear()
+        self._base_revision += 1
+        self.invalidate_cache()
+        return total
