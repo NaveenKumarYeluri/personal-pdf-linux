@@ -40,3 +40,7 @@ Windows Reference Baseline: `personal-pdf-windows` @ `488fa0a`.
 - `2391381` — `feat(main): add CLI bootstrap with --version and --check probes`
 - `2e6df10` — `test(core): add synthetic unit tests using Indian sample names`
 - `cdba1cd` — `ci(linux): run compileall, --check probe, and xvfb pytest suite`
+- `8688080` — `ci(arch): switch build and test job to archlinux:latest container`
+- `98829c4` — `refactor(fonts): drop unused get_windows_font_archive alias`
+- `e2f9928` — `docs(onboarding): remove Windows snippets and use Arch Linux commands`
+- `cd9f500` — `docs(arch): align CI and environment docs with archlinux:latest`
