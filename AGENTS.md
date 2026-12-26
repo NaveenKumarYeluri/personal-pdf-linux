@@ -2,13 +2,14 @@
 
 Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6) + PyMuPDF (MuPDF)**, targeting **Arch Linux** and major desktop Linux distributions (Wayland & X11).
 
-**Upstream Reference (Windows Edition):** https://github.com/NaveenKumarYeluri/personal-pdf-windows (baseline audited commit: `488fa0a`).
+**Upstream Reference (Windows Edition):** https://github.com/NaveenKumarYeluri/personal-pdf-windows (baseline audited commit: **`71cd250`**).
 
 ## Low-Token Onboarding (Read Order)
 1. Read this file first.
 2. Read [BACKLOG.md](BACKLOG.md) to pick the next small task.
 3. Check the relevant specialist doc only when needed:
-   - Milestones & phase exit criteria: [docs/MILESTONES.md](docs/MILESTONES.md)
+   - Delivery milestones & phase exit criteria: [docs/MILESTONES.md](docs/MILESTONES.md)
+   - PdfCraft feature milestones (`MS-001`..`MS-032`): [docs/FEATURE_MILESTONES.md](docs/FEATURE_MILESTONES.md)
    - Bugs & upstream Windows bug ports: [docs/BUGS.md](docs/BUGS.md)
    - Windows-to-Linux parity matrix: [docs/WINDOWS_PARITY.md](docs/WINDOWS_PARITY.md)
    - Architecture & OS adaptation layer: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
@@ -61,5 +62,5 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 ## Mandatory Session End Checklist
 1. Verify light tests pass for every code change committed.
 2. Confirm `git status` is clean and no personal data or build artifacts are staged.
-3. Update [BACKLOG.md](BACKLOG.md), and update [docs/BUGS.md](docs/BUGS.md) / [docs/WINDOWS_PARITY.md](docs/WINDOWS_PARITY.md) / [docs/MILESTONES.md](docs/MILESTONES.md) with exact commit hashes.
+3. Update [BACKLOG.md](BACKLOG.md), and update [docs/BUGS.md](docs/BUGS.md) / [docs/WINDOWS_PARITY.md](docs/WINDOWS_PARITY.md) / [docs/MILESTONES.md](docs/MILESTONES.md) / [docs/FEATURE_MILESTONES.md](docs/FEATURE_MILESTONES.md) with exact commit hashes.
 4. Keep `AGENTS.md` concise; update only when module layout, commands, or invariants change.

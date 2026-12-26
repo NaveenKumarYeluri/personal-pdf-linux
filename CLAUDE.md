@@ -7,4 +7,4 @@ Key reminders:
 - **Never commit personal data** (no real PDFs, signatures, or local absolute paths).
 - Use **Indian names** in docs, examples, sample PDFs, and test fixtures.
 - Full builds/packaging run **only in GitHub Actions (`archlinux:latest`)**; keep local checks light.
-- Update `BACKLOG.md`, `docs/BUGS.md`, and `docs/WINDOWS_PARITY.md` after every session.
+- Update `BACKLOG.md`, `docs/BUGS.md`, `docs/FEATURE_MILESTONES.md`, and `docs/WINDOWS_PARITY.md` after every session.

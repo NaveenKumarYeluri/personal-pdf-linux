@@ -13,6 +13,7 @@ Start here depending on your role:
 | [AGENTS.md](AGENTS.md) | Primary onboarding guide for AI agents (read order, module map, invariants, rules) |
 | [CLAUDE.md](CLAUDE.md) | Quick entrypoint referencing `AGENTS.md` |
 | [docs/MILESTONES.md](docs/MILESTONES.md) | Phased delivery roadmap from core parity to Arch/AppImage release |
+| [docs/FEATURE_MILESTONES.md](docs/FEATURE_MILESTONES.md) | 32 PdfCraft-inspired feature milestones (`MS-001`..`MS-032`, mirrored from Windows `71cd250`) |
 | [docs/BUGS.md](docs/BUGS.md) | Linux bug tracker & Windows upstream bug port status |
 | [docs/WINDOWS_PARITY.md](docs/WINDOWS_PARITY.md) | Side-by-side feature matrix linked to Windows commits & modules |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module design, Windows-to-Linux adaptation layer, invariants |

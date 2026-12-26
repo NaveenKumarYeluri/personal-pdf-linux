@@ -1,7 +1,7 @@
 # Copilot Instructions
 
 Read `AGENTS.md` first for the low-token module map, Linux architecture invariants, light local test commands, and upstream Windows reference (`personal-pdf-windows`).
-Use `BACKLOG.md`, `docs/MILESTONES.md`, `docs/BUGS.md`, and `docs/WINDOWS_PARITY.md` to choose the next small task.
+Use `BACKLOG.md`, `docs/MILESTONES.md`, `docs/FEATURE_MILESTONES.md`, `docs/BUGS.md`, and `docs/WINDOWS_PARITY.md` to choose the next small task.
 
 Rules:
 - Make small, single-purpose commits backed by unit tests.
