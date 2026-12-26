@@ -6,12 +6,27 @@ import pymupdf
 import pytest
 
 from app.core.document_ops import apply_bates_numbering, encrypt_pdf_aes256
+from app.core.models import (
+    FloatingTextBox,
+    InkStroke,
+    RedactionBox,
+    ShapeItem,
+    StampItem,
+    StickyNote,
+    TextEditOp,
+    TextMarkup,
+    WhiteoutBox,
+)
 from app.core.pdf_engine import (
     PDFDocumentEngine,
     compile_text_pattern,
     create_blank_pdf_bytes,
     create_sample_pdf_bytes,
+    measure_html_height,
+    qt_html_to_clean_html,
+    split_html_to_fit,
 )
+from app.core.signature import render_typed_signature_png
 
 
 def test_blank_and_sample_pdf_generation():
@@ -181,10 +196,145 @@ def test_authenticate_bates_lift_sticky_note_lift_and_snapshots():
         eng.close()
 
 
-def test_in_place_edit_stub_raises_clear_error():
-    eng = PDFDocumentEngine(create_sample_pdf_bytes(), "stub.pdf")
+def test_html_measure_clean_and_split_to_fit():
+    clean = qt_html_to_clean_html(
+        '<html><body style="font-weight:bold;"><p>Hello <i>Priya Nair</i></p></body></html>',
+        default_font="Liberation Sans",
+        default_size_pt=12.0,
+        default_color="#112233",
+    )
+    assert "font-weight:bold;" in clean
+    assert "Priya Nair" in clean
+    assert measure_html_height(clean, 300.0) > 10.0
+
+    long_para = " ".join(["Kaveri"] * 80)
+    big_html = (
+        '<div style="font-family:\'Liberation Sans\',sans-serif;font-size:12.0pt;'
+        f'color:#000000;line-height:1.25;"><p>{long_para}</p></div>'
+    )
+    fit_html, over_html = split_html_to_fit(
+        big_html,
+        long_para,
+        width_pt=180.0,
+        avail_height_pt=45.0,
+        default_font="Liberation Sans",
+        default_size_pt=12.0,
+        default_color="#000000",
+        line_height_ratio=1.25,
+    )
+    assert fit_html and over_html
+
+
+def test_text_block_extraction_in_place_edit_and_prune():
+    eng = PDFDocumentEngine(create_sample_pdf_bytes(), "edit.pdf")
     try:
-        with pytest.raises(NotImplementedError):
-            eng.build_bytes_with_text_edits(eng.base_pdf_bytes)
+        blocks = eng.extract_text_blocks(0)
+        assert len(blocks) >= 2
+        target = next(b for b in blocks if "Priya Nair" in b.plain_text)
+        cx = (target.rect[0] + target.rect[2]) / 2.0
+        cy = (target.rect[1] + target.rect[3]) / 2.0
+        hit = eng.find_block_at(0, cx, cy)
+        assert hit is not None and hit.block_id == target.block_id
+
+        new_html = target.html.replace("Priya Nair", "Divya Joshi")
+        op = TextEditOp(
+            edit_id="ed1",
+            page_idx=0,
+            orig_rect=target.rect,
+            target_rect=target.rect,
+            original_text=target.plain_text,
+            original_html=target.html,
+            new_text=target.plain_text.replace("Priya Nair", "Divya Joshi"),
+            new_html=new_html,
+            font_family=target.font_family,
+            font_size=target.font_size,
+            color_hex=target.color_hex,
+            line_height_ratio=target.line_height_ratio,
+            block_id=target.block_id,
+        )
+        eng.set_in_place_edit(op)
+        built = eng.build_bytes_with_text_edits(eng.base_pdf_bytes)
+        d = pymupdf.open(stream=built, filetype="pdf")
+        try:
+            page_txt = d[0].get_text()
+            assert "Divya Joshi" in page_txt
+            assert "Priya Nair" not in page_txt
+        finally:
+            d.close()
+
+        # Removing the last edit on a page must prune the empty page dict (upstream b11cc4b)
+        removed = eng.remove_in_place_edit(0, target.block_id)
+        assert removed is not None and removed.edit_id == "ed1"
+        assert 0 not in eng.in_place_edits
+    finally:
+        eng.close()
+
+
+def test_find_and_replace_in_blocks():
+    eng = PDFDocumentEngine(create_sample_pdf_bytes(), "replace.pdf")
+    try:
+        assert eng.count_block_matches("Aarav Sharma") == 1
+        planned, count = eng.replace_text_in_blocks("Aarav Sharma", "Vikram Patel", replace_all=True)
+        assert count == 1 and len(planned) == 1
+        built = eng.build_final_pdf_bytes()
+        d = pymupdf.open(stream=built, filetype="pdf")
+        try:
+            txt = d[0].get_text()
+            assert "Vikram Patel" in txt
+            assert "Aarav Sharma" not in txt
+        finally:
+            d.close()
+    finally:
+        eng.close()
+
+
+def test_burn_in_overlays_and_permanent_redaction():
+    eng = PDFDocumentEngine(create_sample_pdf_bytes(), "burn.pdf")
+    try:
+        eng.whiteouts[0] = [WhiteoutBox(page_idx=0, rect=(10, 10, 30, 30))]
+        eng.markups[0] = [
+            TextMarkup(page_idx=0, markup_type="highlight", rects=[(44, 112, 180, 126)]),
+            TextMarkup(page_idx=0, markup_type="underline", rects=[(44, 130, 180, 144)]),
+            TextMarkup(page_idx=0, markup_type="strikethrough", rects=[(44, 148, 180, 162)]),
+        ]
+        eng.ink_strokes[0] = [InkStroke(page_idx=0, points=[(10, 40), (60, 80)], color_hex="#2563eb")]
+        eng.shapes[0] = [ShapeItem(page_idx=0, shape_type="arrow", rect=(20, 200, 120, 240))]
+        eng.text_boxes[0] = [
+            FloatingTextBox(
+                page_idx=0,
+                rect=(44, 520, 320, 560),
+                html="<p>Approved by <b>Sneha Kulkarni</b></p>",
+                plain_text="Approved by Sneha Kulkarni",
+            )
+        ]
+        sig_png = render_typed_signature_png("Kabir Reddy", "#0033aa")
+        eng.stamps[0] = [
+            StampItem(page_idx=0, kind="stamp", rect=(340, 520, 490, 565), text="APPROVED"),
+            StampItem(page_idx=0, kind="image", rect=(340, 580, 490, 620), image_bytes=sig_png, rotation=0.0, opacity=1.0),
+        ]
+        eng.sticky_notes[0] = [StickyNote(page_idx=0, x=500, y=100, text="Verified", author="Meera Deshmukh")]
+        eng.custom_bookmarks.append(("Custom Note — Kaveri", 1))
+        eng.set_bates_config({"fmt": "Page {page}/{total}", "prefix": "BLR"})
+
+        final_bytes = eng.build_final_pdf_bytes()
+        d = pymupdf.open(stream=final_bytes, filetype="pdf")
+        try:
+            txt0 = d[0].get_text()
+            assert "Sneha Kulkarni" in txt0
+            assert "APPROVED" in txt0
+            assert "BLR Page 1/2" in txt0
+            assert any("Verified" in (a.info.get("content") or "") for a in (d[0].annots() or []))
+            assert any(title == "Custom Note — Kaveri" for _, title, _ in (d.get_toc(simple=True) or []))
+        finally:
+            d.close()
+
+        # Apply permanent redaction over "Ananya Iyer" on Page 2
+        hits = eng.search_text("Ananya Iyer")
+        assert len(hits) >= 1
+        eng.redactions[1] = [RedactionBox(page_idx=1, rect=hits[0].rect)]
+        applied = eng.apply_pending_redactions()
+        assert applied == 1
+        assert eng.redactions == {}
+        assert eng.search_text("Ananya Iyer") == []
     finally:
         eng.close()
