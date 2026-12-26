@@ -67,7 +67,6 @@ flowchart LR
 **Status:** Planned
 - [ ] Add `assets/personal-pdf-suite.desktop`, Linux app icon PNG/SVG, and AppStream metadata.
 - [ ] Add PyInstaller Linux spec (`personal_pdf_linux.spec`).
-- [ ] Build portable `.AppImage` artifact exclusively via GitHub Actions.
+- [ ] Build **both** portable `.AppImage` and Arch Linux `PKGBUILD` (`.pkg.tar.zst`) artifacts exclusively via GitHub Actions (`archlinux:latest`).
 - [ ] Finalize Arch Linux `PKGBUILD` pointing to tagged release source/checksums.
-- [ ] Verify Arch Linux `PKGBUILD` build job inside `archlinux:latest`.
 - [ ] Tag `v2.0.0-linux` once verified on Wayland and X11.

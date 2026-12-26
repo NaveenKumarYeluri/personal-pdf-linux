@@ -66,7 +66,7 @@ This file is the single source of truth linking every Windows module and feature
 | Aspect | Windows Edition | Linux Edition |
 | --- | --- | --- |
 | Build host | GitHub Actions (`windows-latest`) | GitHub Actions (`archlinux:latest` container) |
-| Primary artifact | `Personal-PDF-Suite-Windows.exe` (PyInstaller) | `.AppImage` + Arch Linux `PKGBUILD` |
+| Primary artifact | `Personal-PDF-Suite-Windows.exe` (PyInstaller) | **Both** `.AppImage` and Arch Linux `PKGBUILD` (`.pkg.tar.zst`) |
 | GUI test harness | `QT_QPA_PLATFORM=offscreen` | `xvfb-run` / `QT_QPA_PLATFORM=offscreen` |
 | Font discovery | `winreg` + `C:\Windows\Fonts` | `fontconfig` (`fc-list`) + XDG/system font dirs |
 | Printing | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF |

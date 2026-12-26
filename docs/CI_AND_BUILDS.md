@@ -26,8 +26,9 @@ Triggered on `push` / `pull_request` to `main`/`master` and manual `workflow_dis
 
 ### Planned (M3–M5)
 - Full headless `xvfb-run` GUI test suite (`tests/test_gui_app.py`).
-- Arch Linux `PKGBUILD` validation and package build.
-- Portable `.AppImage` artifact upload (`Personal-PDF-Suite-Linux-x86_64.AppImage`).
+- Build and upload **both** release artifacts via GitHub Actions (`archlinux:latest`):
+  1. Arch Linux `PKGBUILD` validation and `.pkg.tar.zst` package build.
+  2. Portable `.AppImage` (`Personal-PDF-Suite-Linux-x86_64.AppImage`).
 
 ## Light Arch Linux Commands
 
