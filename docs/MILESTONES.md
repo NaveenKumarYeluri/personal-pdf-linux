@@ -32,7 +32,7 @@
 
 Finish full parity with the base Windows desktop application first, using Linux-native adaptations (`fontconfig`, XDG paths, `QDesktopServices`/`xdg-open`, CUPS printing, Wayland & X11):
 
-- [ ] **LNX-004b** *(M2 Finish)* Port Word-Flow helpers in `app/core/pdf_engine.py` (`WordFlowDocument`, `build_word_flow_document`, `_prepare_word_flow_html_and_archive`, `_parse_qt_body_chunks`, `plan_word_flow_edits`, `build_pdf_from_word_flow_html`) + synthetic unit tests.
+- [x] **LNX-004b** *(M2 Finish)* Port Word-Flow helpers in `app/core/pdf_engine.py` (`WordFlowDocument`, `build_word_flow_document`, `_prepare_word_flow_html_and_archive`, `_parse_qt_body_chunks`, `plan_word_flow_edits`, `build_pdf_from_word_flow_html`) + synthetic unit tests. *(Win: `71cd250`) — `d12d44c` (helpers), `855d276` (tests)*
 - [ ] **LNX-005** *(M3)* Port `app/ui/theme.py` (light/dark QSS) and `app/ui/icons.py` (HiDPI SVG icon cache + non-personal SVG assets).
 - [ ] **LNX-006** *(M3)* Port `app/ui/floating_bar.py`, `app/ui/text_editor.py` (`InPlaceTextEditor`), `app/ui/sidebar.py` (`Pages`, `Outline`, `Notes` with count badges, live filters, tooltips, `F2`/`Delete` shortcuts, context menus), and `app/ui/ribbon.py` (keep `RibbonHeader.context_groups()` labels identical to Windows).
 - [ ] **LNX-007** *(M3)* Port `app/ui/page_widget.py` and `app/ui/main_window.py` (Linux branding `"Personal PDF Suite — Linux Edition"`, XDG/`QSettings`, tabs/context menus, reopen closed tab `Ctrl+Shift+T`, reload from disk, undo/redo, recent files, shortcuts, `QDesktopServices`/`xdg-open`, Wayland & X11). Wire `app/main.py` to launch `MainWindow`.
