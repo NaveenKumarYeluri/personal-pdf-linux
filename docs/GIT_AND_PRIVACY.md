@@ -16,7 +16,7 @@ Every change in this repository must be landed as a **small, single-purpose comm
   - `docs` — documentation updates (`docs(bugs): mark WIN-BUG-043 ported`)
   - `test` — automated tests (`test(core): add merge and watermark unit tests`)
   - `chore` — gitignore, config, scaffolding (`chore(git): harden gitignore`)
-  - `ci` — GitHub Actions workflow (`ci(linux): run core pytest suite on ubuntu-latest`)
+  - `ci` — GitHub Actions workflow (`ci(arch): run pytest suite in archlinux:latest`)
 - When porting from `personal-pdf-windows`, mention the upstream commit hash or ID:
   ```text
   fix(metadata): normalize None values to empty strings (parity with win ee7e32b)

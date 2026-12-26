@@ -21,7 +21,7 @@ This file is the single source of truth linking every Windows module and feature
 | --- | --- | --- | --- |
 | `app/core/models.py` | `app/core/models.py` | **Ported** | Identical cross-platform dataclasses; neutral default author (`Personal PDF Suite`). |
 | `app/core/ligatures.py` | `app/core/ligatures.py` | **Ported** | Includes `BUG-038` non-string guard and `?`-preserving `_BAD_STRICT`. |
-| `app/core/fonts.py` | `app/core/fonts.py` | **Ported (Linux-native)** | Replaces `winreg` + `C:\Windows\Fonts` with `fc-list` (`fontconfig`) + Linux font dirs + open-source catalog & Windows font alias mapping. Keeps `get_font_archive()` (plus `get_windows_font_archive` compatibility alias). |
+| `app/core/fonts.py` | `app/core/fonts.py` | **Ported (Linux-native)** | Replaces `winreg` + Windows font dir with `fc-list` (`fontconfig`) + Linux font dirs + open-source catalog & alias mapping. Exports `get_font_archive()`. |
 | `app/core/signature.py` | `app/core/signature.py` | **Ported (Linux-native)** | Adaptive ink extraction + Linux fontconfig/fallback lookup for script/serif/classic typed signatures. |
 | `app/core/document_ops.py` | `app/core/document_ops.py` | **Partial (Slice 1)** | Split, merge, organize, watermark, metadata, AES-256 encrypt, atomic write done. Remaining: Bates OCG, flatten forms, extract clean text, export page image (**LNX-001**). |
 | `app/core/pdf_engine.py` | `app/core/pdf_engine.py` | **Planned (M2)** | Vector text editing, reflow, Word-Flow, search, snapshots, TOC, burn-in. |
@@ -65,7 +65,7 @@ This file is the single source of truth linking every Windows module and feature
 
 | Aspect | Windows Edition | Linux Edition |
 | --- | --- | --- |
-| Build host | GitHub Actions (`windows-latest`) | GitHub Actions (`ubuntu-latest`, optional `archlinux` container) |
+| Build host | GitHub Actions (`windows-latest`) | GitHub Actions (`archlinux:latest` container) |
 | Primary artifact | `Personal-PDF-Suite-Windows.exe` (PyInstaller) | `.AppImage` + Arch Linux `PKGBUILD` |
 | GUI test harness | `QT_QPA_PLATFORM=offscreen` | `xvfb-run` / `QT_QPA_PLATFORM=offscreen` |
 | Font discovery | `winreg` + `C:\Windows\Fonts` | `fontconfig` (`fc-list`) + XDG/system font dirs |

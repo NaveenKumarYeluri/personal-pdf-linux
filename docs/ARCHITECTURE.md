@@ -45,6 +45,5 @@ PDFs authored on Windows frequently reference proprietary fonts (`Calibri`, `Cam
 6. **Zero network / telemetry**: All PDF operations execute 100% locally offline.
 
 ## Target Linux Environments
-- **Primary**: Arch Linux (rolling), X11 and Wayland (KDE Plasma, GNOME, Hyprland, Sway).
-- **CI baseline**: Ubuntu LTS runner (`ubuntu-latest`) with `xvfb`, `libegl1`, `libgl1`, `libxkbcommon-x11-0`, `libxcb-cursor0`, `libdbus-1-3`.
-- **Recommended runtime font packages on Arch**: `ttf-liberation`, `ttf-dejavu`, `noto-fonts`, `ttf-carlito`, `ttf-caladea`, `fontconfig`.
+- **CI & build environment**: Arch Linux container (`archlinux:latest`) on GitHub Actions using official `pacman` packages (`pyside6`, `python-pymupdf`, `python-pillow`, `python-numpy`, `python-pytest`, `python-pytest-qt`, `xorg-server-xvfb`, `fontconfig`, `ttf-liberation`, `ttf-dejavu`, `noto-fonts`, `ttf-carlito`, `ttf-caladea`).
+- **Desktop targets**: Arch Linux rolling on X11 and Wayland (KDE Plasma, GNOME, Hyprland, Sway).

@@ -1,45 +1,39 @@
-# CI & Build Strategy — GitHub Actions First
+# CI & Build Strategy — Arch Linux via GitHub Actions
 
 ## Policy
-- **Full application builds and packaging run ONLY in GitHub Actions** ([.github/workflows/build-linux.yml](../.github/workflows/build-linux.yml)).
-  - Do **not** run `pyinstaller`, `appimagetool`, `makepkg`, or heavy container builds on the developer laptop.
-  - This keeps laptop CPU/RAM/disk usage low and guarantees clean, reproducible Linux artifacts.
-- **Light development checks are welcome on the laptop:**
-  - Running `python -m compileall -q app tests`
-  - Running `pytest -v tests/test_core_engine.py` (or targeted `-k` filters)
-  - Running lightweight offscreen Qt checks when testing a single widget (`QT_QPA_PLATFORM=offscreen`)
-  - Checking git status and commit history
+- **Full application builds, tests, and packaging run in Arch Linux (`archlinux:latest`) via GitHub Actions** ([.github/workflows/build-linux.yml](../.github/workflows/build-linux.yml)).
+  - Do **not** run heavy packaging (`pyinstaller`, `appimagetool`, `makepkg`) locally.
+  - This guarantees reproducible Arch Linux builds matching [PKGBUILD](../PKGBUILD).
+- **Light checks allowed locally on Arch Linux:**
+  - `python -m compileall -q app tests`
+  - `pytest -v tests/test_core_engine.py` (or targeted `-k` filters)
+  - `QT_QPA_PLATFORM=offscreen pytest -o faulthandler_timeout=15 -v`
+  - `python -m app.main --check`
 
-## GitHub Actions Workflow Jobs
+## GitHub Actions Workflow (`archlinux:latest`)
+
+Triggered on `push` / `pull_request` to `main`/`master` and manual `workflow_dispatch`:
 
 ### Current (M0–M1)
-Triggered on `push` / `pull_request` to `main`/`master` and manual `workflow_dispatch`:
-1. Checkout repository.
-2. Install Ubuntu system libs (`xvfb`, `libegl1`, `libgl1`, `libxkbcommon-x11-0`, `libxcb-cursor0`, `libdbus-1-3`, `fontconfig`, `fonts-liberation`, `fonts-dejavu`).
-3. Set up Python 3.13 with pip caching.
-4. Install `requirements.txt`.
-5. Run environment check (`pymupdf`, `PySide6`, `app.core` imports).
-6. Run `python -m pytest -v` under `QT_QPA_PLATFORM=offscreen` and `xvfb-run` readiness.
-7. Run `app.main --check` smoke probe.
+1. Checkout repository inside `archlinux:latest` container.
+2. Install Arch packages via `pacman -Syu --noconfirm --needed`:
+   - `python`, `pyside6`, `python-pymupdf`, `python-pillow`, `python-numpy`
+   - `python-pytest`, `python-pytest-qt`, `xorg-server-xvfb`
+   - `fontconfig`, `ttf-liberation`, `ttf-dejavu`, `noto-fonts`, `ttf-carlito`, `ttf-caladea`
+3. Refresh font cache (`fc-cache -f`).
+4. Run `python -m compileall -q app tests`, `python -m app.main --version`, and `python -m app.main --check`.
+5. Run `xvfb-run -a pytest -o faulthandler_timeout=30 -v`.
 
 ### Planned (M3–M5)
 - Full headless `xvfb-run` GUI test suite (`tests/test_gui_app.py`).
-- PyInstaller Linux binary build (`Personal-PDF-Suite-Linux`).
-- AppImage packaging & artifact upload (`Personal-PDF-Suite-Linux-x86_64.AppImage`).
-- Optional `archlinux:latest` container verification job for `PKGBUILD`.
+- Arch Linux `PKGBUILD` validation and package build.
+- Portable `.AppImage` artifact upload (`Personal-PDF-Suite-Linux-x86_64.AppImage`).
 
-## Local Laptop Quick Check Commands
+## Light Arch Linux Commands
 
-On Windows PowerShell 5.1 laptop:
-```powershell
-python -m compileall -q app tests
-python -m pytest -v tests/test_core_engine.py
-python -m app.main --check
-```
-
-On a Linux laptop:
 ```bash
-python3 -m compileall -q app tests
+sudo pacman -S --needed python pyside6 python-pymupdf python-pillow python-numpy python-pytest python-pytest-qt fontconfig ttf-liberation ttf-dejavu noto-fonts ttf-carlito ttf-caladea
+python -m compileall -q app tests
 pytest -v tests/test_core_engine.py
-python3 -m app.main --check
+python -m app.main --check
 ```

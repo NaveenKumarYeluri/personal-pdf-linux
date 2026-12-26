@@ -16,7 +16,7 @@ flowchart LR
 - [x] Harden `.gitignore` to exclude personal data, signatures, credentials, and build outputs.
 - [x] Add `pyproject.toml`, `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `BACKLOG.md`.
 - [x] Add `docs/MILESTONES.md`, `docs/BUGS.md`, `docs/WINDOWS_PARITY.md`, `docs/ARCHITECTURE.md`, `docs/GIT_AND_PRIVACY.md`, `docs/CI_AND_BUILDS.md`, `CONTRIBUTING.md`.
-- [x] Upgrade `.github/workflows/build-linux.yml` to run automated pytest checks on Ubuntu with `xvfb` without requiring local builds.
+- [x] Upgrade `.github/workflows/build-linux.yml` to build and test inside `archlinux:latest` with `xvfb` and `pacman`.
 
 ## M1 — Foundation, Linux Fonts & Core Document Operations
 **Status:** In Progress
@@ -29,7 +29,7 @@ flowchart LR
 - [ ] `app/core/document_ops.py` (slice 2) — `normalize_bates_config`, `format_bates_label`, `apply_bates_to_doc`, `strip_bates_from_doc`, `apply_bates_numbering`, `flatten_forms`, `extract_clean_text`, `export_page_image`.
 - [ ] `app/core/platform_paths.py` — XDG Base Directory helpers (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`).
 
-**Exit criteria:** All M1 core tests pass locally and on GitHub Actions (`ubuntu-latest`).
+**Exit criteria:** All M1 core tests pass on GitHub Actions (`archlinux:latest`).
 
 ## M2 — PDF Engine, Vector Text Editing & Reflow
 **Status:** Planned
@@ -69,5 +69,5 @@ flowchart LR
 - [ ] Add PyInstaller Linux spec (`personal_pdf_linux.spec`).
 - [ ] Build portable `.AppImage` artifact exclusively via GitHub Actions.
 - [ ] Finalize Arch Linux `PKGBUILD` pointing to tagged release source/checksums.
-- [ ] Add optional Arch container smoke test job in GitHub Actions (`archlinux:latest`).
+- [ ] Verify Arch Linux `PKGBUILD` build job inside `archlinux:latest`.
 - [ ] Tag `v2.0.0-linux` once verified on Wayland and X11.
