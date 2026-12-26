@@ -1,11 +1,80 @@
+# Python & bytecode
 __pycache__/
 *.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.Python
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Testing & coverage
 .pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Build & packaging outputs (built via GitHub Actions)
 build/
 dist/
+dist-linux/
 pkg/
 src/
 *.pkg.tar.zst
 *.AppImage
-.venv/
-venv/
+*.AppDir/
+*.deb
+*.rpm
+*.spec.bak
+
+# Personal & local data (NEVER commit to git)
+test-docs/
+test-output/
+private/
+local/
+samples-private/
+*.personal.*
+*signature*.jpg
+*signature*.png
+*sign*.jpg
+*sign*.png
+!assets/**/*.png
+!assets/**/*.svg
+!tests/fixtures/generated_*
+
+# Credentials, secrets & environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.kdbx
+secrets.*
+credentials.*
+
+# Logs, caches & temp files
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+.cache/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.sublime-*
+
+# Local AI scratch notes
+.claude/
+.cursor/
