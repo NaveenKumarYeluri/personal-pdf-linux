@@ -31,13 +31,13 @@ flowchart LR
 **Exit criteria:** All M1 core tests pass on GitHub Actions (`archlinux:latest`).
 
 ## M2 — PDF Engine, Vector Text Editing & Reflow
-**Status:** Planned
-- [ ] Port `PDFDocumentEngine` preview/export document lifecycle and caching.
+**Status:** In Progress
+- [x] Port `PDFDocumentEngine` preview/cache lifecycle, RGB/RGBA & thumbnail rendering, links, forms, Bates/sticky-note lifting, encryption, and snapshots.
+- [x] Synthetic `create_sample_pdf_bytes()` using fictional Indian author/document examples (*Priya Nair — Project Kaveri Quarterly Review*).
+- [x] Full-text search (`compile_text_pattern`, ligature-healed hits, case-sensitive & whole-word) and clamped `get_toc()`.
 - [ ] Structural text block extraction with ligature healing and Linux font resolution.
-- [ ] In-place vector text editing (`insert_htmlbox` / `Story` + redaction + ToUnicode repair).
-- [ ] Paragraph reflow, Word-Flow continuous editing, full-text search, regex find/replace.
+- [ ] In-place vector text editing (`insert_htmlbox` / `Story` + redaction + ToUnicode repair), paragraph reflow, Word-Flow continuous editing, regex find/replace.
 - [ ] Annotations/markups/stamps/whiteout/true redaction burn-in pipeline.
-- [ ] Synthetic `create_sample_pdf_bytes()` using fictional Indian author/document examples (e.g., *Priya Nair — Quarterly Architecture Review*).
 - [ ] Port `tests/test_text_editing_and_reflow.py` using generated PDFs only.
 
 **Exit criteria:** All engine, reflow, redaction, and search tests pass in CI with zero personal fixtures.

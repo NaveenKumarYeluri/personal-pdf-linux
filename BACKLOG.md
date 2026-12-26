@@ -2,12 +2,11 @@
 
 > **AI agents:** read [AGENTS.md](AGENTS.md) first. Keep every item small enough to land in 1–2 single-purpose commits with tests.
 
-Current Milestone: **M2 — PDF Engine & Vector Text Editing** (next up; **M1 complete**).
+Current Milestone: **M2 — PDF Engine & Vector Text Editing** (in progress; **LNX-003 done**).
 Windows Reference Baseline: `personal-pdf-windows` @ `488fa0a`.
 
 ## Next Up (Small Tasks)
 
-- [ ] **LNX-003** (M2) Port `app/core/pdf_engine.py` core read/render/search/TOC methods with synthetic Indian-named sample PDF (`create_sample_pdf_bytes`).
 - [ ] **LNX-004** (M2) Port vector in-place text editing, reflow, and burn-in pipeline in `app/core/pdf_engine.py`.
 - [ ] **LNX-005** (M3) Port `app/ui/theme.py` and `app/ui/icons.py` plus SVG icon assets (verify no personal data).
 - [ ] **LNX-006** (M3) Port `app/ui/floating_bar.py`, `app/ui/text_editor.py`, `app/ui/sidebar.py`, `app/ui/ribbon.py`.
@@ -47,3 +46,6 @@ Windows Reference Baseline: `personal-pdf-windows` @ `488fa0a`.
 - `52734e3` — `feat(ops): port Bates OCG, form flatten, image/text export (LNX-001)`
 - `b737b71` — `feat(paths): add Linux XDG Base Directory helpers (LNX-002)`
 - `93f2296` — `test(core): cover Bates OCG, flatten, export, and XDG platform paths`
+- `88622d4` — `docs(m1): mark LNX-001, LNX-002, and M1 complete with commit hashes`
+- `a34b7f8` — `feat(engine): port core PDFDocumentEngine read, render, search, TOC (LNX-003)`
+- `dd744fd` — `test(engine): add PDFDocumentEngine core tests with Indian fixtures`

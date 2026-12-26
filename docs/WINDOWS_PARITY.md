@@ -24,7 +24,7 @@ This file is the single source of truth linking every Windows module and feature
 | `app/core/fonts.py` | `app/core/fonts.py` | **Ported (Linux-native)** | Replaces `winreg` + Windows font dir with `fc-list` (`fontconfig`) + Linux font dirs + open-source catalog & alias mapping. Exports `get_font_archive()`. |
 | `app/core/signature.py` | `app/core/signature.py` | **Ported (Linux-native)** | Adaptive ink extraction + Linux fontconfig/fallback lookup for script/serif/classic typed signatures. |
 | `app/core/document_ops.py` | `app/core/document_ops.py` | **Ported** | Full core parity: split, merge, organize (with Bates preservation), watermark, Bates OCG, metadata, AES-256 encrypt, flatten forms, export image/text, atomic write. |
-| `app/core/pdf_engine.py` | `app/core/pdf_engine.py` | **Planned (M2)** | Vector text editing, reflow, Word-Flow, search, snapshots, TOC, burn-in. |
+| `app/core/pdf_engine.py` | `app/core/pdf_engine.py` | **Partial (LNX-003)** | Core read/render/search/TOC/links/forms/snapshots/encryption & Indian sample PDF done. Remaining: text block extraction, vector edit, reflow, Word-Flow, burn-in (**LNX-004**). |
 | *(Linux new)* | `app/core/platform_paths.py` | **Ported (Linux-native)** | XDG Base Directory paths (`~/.config`, `~/.local/share`, `~/.cache`). |
 
 ## UI Modules

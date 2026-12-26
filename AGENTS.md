@@ -25,9 +25,10 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 - `app/core/signature.py` — adaptive paper background removal & typed signature PNG rendering via Linux-compatible font lookup.
 - `app/core/document_ops.py` — split, merge, organize (`PageOp`), watermark, Bates OCG, metadata, AES-256 encrypt, flatten forms, export image/text, `write_bytes_atomic`.
 - `app/core/platform_paths.py` — Linux XDG Base Directory helpers (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`).
-- `app/core/pdf_engine.py` — *(planned, M2)* `PDFDocumentEngine` preview/export docs, caching, text block extraction/edit/reflow, search, TOC, snapshots.
+- `app/core/pdf_engine.py` — `PDFDocumentEngine` core preview/cache, RGB/RGBA & thumbnail render, healed search, TOC clamping, links, forms, snapshots, `create_sample_pdf_bytes` *(text edit/reflow/burn-in planned, LNX-004)*.
 - `app/ui/` — *(planned, M3–M5)* PySide6 widgets (`main_window.py`, `page_widget.py`, `ribbon.py`, `sidebar.py`, `floating_bar.py`, `text_editor.py`, `dialogs.py`, `icons.py`, `theme.py`).
-- `tests/test_core_engine.py` — unit tests for `models`, `ligatures`, `fonts`, `signature`, `document_ops` using **programmatically generated synthetic fixtures with Indian names**.
+- `tests/test_core_engine.py` — unit tests for `models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths` using **programmatically generated synthetic fixtures with Indian names**.
+- `tests/test_pdf_engine.py` — unit tests for `PDFDocumentEngine` read, render, search, TOC, links, forms, encryption, and snapshots.
 
 ## Non-Negotiable Rules
 1. **Small commits always**: One logical fix, feature, doc, or test per commit (`feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, `test(scope): ...`, `chore(scope): ...`). Never bundle unrelated modules into one commit.
