@@ -1,83 +1,152 @@
-# Milestones — Personal PDF Suite (Linux Edition)
+# Personal PDF Suite (Linux Edition) — Master Milestones, Parity & Bug Tracker
 
-This roadmap sequences the full feature-parity port from [Personal PDF Suite — Windows Edition](https://github.com/NaveenKumarYeluri/personal-pdf-windows) (baseline **`71cd250`**) into clean, testable Linux milestones.
+> **Single Source of Truth:** This document replaces separate backlog, parity, feature-milestone, and bug files so AI agents and contributors only need to read and update **one** tracker per session.
 
-For the 32 PdfCraft-inspired feature milestones (**`MS-001`..`MS-032`**, FM1–FM8), see [FEATURE_MILESTONES.md](FEATURE_MILESTONES.md).
+- **Upstream Windows Reference:** [personal-pdf-windows](https://github.com/NaveenKumarYeluri/personal-pdf-windows) (audited at **`71cd250`**)
+- **Feature Reference:** [storytold/pdfcraft](https://github.com/storytold/pdfcraft) (offline-first, zero telemetry)
+- **Execution Order:** **(1) Completed Core** -> **(2) Phase 1: Existing Windows Base App (`488fa0a`)** -> **(3) Phase 2: Newly Added Windows Features (`71cd250`, `MS-001`..`MS-010`)** -> **(4) Phase 3: Upcoming PdfCraft Features (`MS-011`..`MS-032`)**.
 
-```mermaid
-flowchart LR
-    M0["M0: Docs, Privacy & CI"] --> M1["M1: Core Ops & Linux Fonts"]
-    M1 --> M2["M2: PDF Engine & Text Editing"]
-    M2 --> M3["M3: Viewer & Annotation UI"]
-    M3 --> M4["M4: Dialogs, Print & Parity Polish"]
-    M4 --> M5["M5: Arch PKGBUILD & AppImage Release"]
-    M5 --> M6["M6: PdfCraft Features (MS-001..032)"]
-```
+> **Update Rule:** When completing a task, flip `[ ]` to `[x]`, append the exact Linux commit hash (e.g., ``(`abc1234`)``), and mirror bug fixes in the **Bugs** section below.
 
-## M0 — Documentation, Privacy & CI Scaffold
-**Status:** Done (initial session)
-- [x] Harden `.gitignore` to exclude personal data, signatures, credentials, and build outputs.
-- [x] Add `pyproject.toml`, `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `BACKLOG.md`.
-- [x] Add `docs/MILESTONES.md`, `docs/BUGS.md`, `docs/WINDOWS_PARITY.md`, `docs/ARCHITECTURE.md`, `docs/GIT_AND_PRIVACY.md`, `docs/CI_AND_BUILDS.md`, `CONTRIBUTING.md`.
-- [x] Upgrade `.github/workflows/build-linux.yml` to build and test inside `archlinux:latest` with `xvfb` and `pacman`.
+---
 
-## M1 — Foundation, Linux Fonts & Core Document Operations
-**Status:** Done
-- [x] `app/core/models.py` — cross-platform dataclasses for text blocks, edits, ink, shapes, markups, notes, stamps, whiteouts, redactions, search hits.
-- [x] `app/core/ligatures.py` — `heal_pdf_text` with `?` safety invariant and non-string guard.
-- [x] `app/core/fonts.py` — Linux `fontconfig` (`fc-list`) discovery, open-source font catalog, Windows-to-Linux alias mapping, MuPDF CSS `@font-face` archive builder, ToUnicode CMap repair.
-- [x] `app/core/signature.py` — adaptive paper background removal and typed signature PNG generator using Linux font lookup.
-- [x] `app/core/document_ops.py` — full parity (`PageOp`, split, merge, organize with Bates preservation, watermark, Bates OCG, metadata, AES-256 encrypt, flatten forms, export image/text, `write_bytes_atomic`).
-- [x] `app/core/platform_paths.py` — XDG Base Directory helpers (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`).
-- [x] Synthetic unit tests in `tests/test_core_engine.py` using Indian sample names (no real PDFs or signatures).
+## Completed Foundation & Core Engine (`M0`–`M2` Core)
 
-**Exit criteria:** All M1 core tests pass on GitHub Actions (`archlinux:latest`).
+- [x] **M0 — Docs, Privacy & Arch CI Scaffold:** Hardened `.gitignore`, `pyproject.toml`, onboarding guides, and `archlinux:latest` CI workflow using `pacman`, `xvfb-run`, and Node 24+ actions (`f5b738c`..`23e420c`).
+- [x] **M1 — Foundation, Linux Fonts & Core Document Ops (`LNX-001`, `LNX-002`):**
+  - `app/core/models.py` (`aabfec5`) — cross-platform PDF/annotation dataclasses
+  - `app/core/ligatures.py` (`ee437d3`) — `heal_pdf_text` with `?`-preservation & non-string guard
+  - `app/core/fonts.py` (`8ed8208`, `98829c4`) — Linux `fontconfig` (`fc-list`), open-source catalog, alias mapping, ToUnicode repair
+  - `app/core/signature.py` (`1315d2f`) — adaptive paper ink removal & Linux typed signature PNG
+  - `app/core/document_ops.py` (`248ffe4`, `52734e3`) — split, merge, organize (with Bates preservation), watermark, Bates OCG, metadata, AES-256 encrypt, flatten forms, export image/text, `write_bytes_atomic`
+  - `app/core/platform_paths.py` (`b737b71`) — XDG Base Directory helpers
+  - `app/main.py` (`2391381`) — `--version` and `--check` probes
+  - `tests/test_core_engine.py` (`2e6df10`, `93f2296`) — 10 synthetic unit tests using Indian names
+- [x] **M2 Core — PDF Engine, Vector Text Editing & Burn-In (`LNX-003`, `LNX-004`):**
+  - `app/core/pdf_engine.py` (`a34b7f8`, `9ac9aa8`, `5c7bf63`) — preview/cache, RGB/RGBA & thumbnail render, healed search, clamped `get_toc()`, links, AcroForms, Bates/sticky-note lift, AES-256 auth, snapshots, `create_sample_pdf_bytes()` (*Project Kaveri* by *Priya Nair*), HTML split/measure, text block extraction, vector in-place edit/reflow, find/replace, overlay burn-in, permanent redactions
+  - `tests/test_pdf_engine.py` (`dd744fd`, `c9940e2`) — 10 synthetic engine tests (20 total passing)
 
-## M2 — PDF Engine, Vector Text Editing & Reflow
-**Status:** Almost Done (Word-Flow helpers queued as **LNX-004b**)
-- [x] Port `PDFDocumentEngine` preview/cache lifecycle, RGB/RGBA & thumbnail rendering, links, forms, Bates/sticky-note lifting, encryption, and snapshots.
-- [x] Synthetic `create_sample_pdf_bytes()` using fictional Indian author/document examples (*Priya Nair — Project Kaveri Quarterly Review*).
-- [x] Full-text search (`compile_text_pattern`, ligature-healed hits, case-sensitive & whole-word) and clamped `get_toc()`.
-- [x] Structural text block extraction with ligature healing and Linux font resolution.
-- [x] In-place vector text editing (`insert_htmlbox` / `Story` + redaction + ToUnicode repair), paragraph reflow, and regex find/replace.
-- [x] Annotations/markups/stamps/whiteout/true redaction burn-in pipeline (`build_final_pdf_bytes`, `apply_pending_redactions`).
-- [ ] Port Word-Flow helpers (`WordFlowDocument`, `build_word_flow_document`, `plan_word_flow_edits`, `build_pdf_from_word_flow_html`) — **LNX-004b**.
-- [ ] Port `tests/test_text_editing_and_reflow.py` using generated PDFs only (core tests already in `tests/test_pdf_engine.py`).
+---
 
-**Exit criteria:** All engine, reflow, redaction, and search tests pass in CI with zero personal fixtures.
+## Phase 1 — Existing Windows Base App (`488fa0a`)
 
-## M3 — Native Qt6 Viewer, Canvas & Navigation UI
-**Status:** Planned
-- [ ] Port `app/ui/theme.py` (light/dark QSS) and `app/ui/icons.py` (HiDPI SVG icon cache + non-personal SVG assets).
-- [ ] Port `app/ui/floating_bar.py` and `app/ui/text_editor.py` (`InPlaceTextEditor`).
-- [ ] Port `app/ui/sidebar.py` (`Pages`, `Outline`, `Notes` with live counts, filters, tooltips, shortcuts, context menus).
-- [ ] Port `app/ui/ribbon.py` (compact top bar, tabs, zoom/page/search controls, mode toolbars; preserve `context_groups()` labels).
-- [ ] Port `app/ui/page_widget.py` (`PDFPageWidget` rendering, overlays, selection, drag/rotate/resize).
-- [ ] Port `app/ui/main_window.py` (`MainWindow`, `DocumentTab`, undo/redo, tabs/context menus, recent files, shortcuts, save/reload/export, Wayland/X11 + `QDesktopServices` links).
+Finish full parity with the base Windows desktop application first, using Linux-native adaptations (`fontconfig`, XDG paths, `QDesktopServices`/`xdg-open`, CUPS printing, Wayland & X11):
 
-**Exit criteria:** Headless `xvfb` GUI tests (`tests/test_gui_app.py`) pass on GitHub Actions.
+- [ ] **LNX-004b** *(M2 Finish)* Port Word-Flow helpers in `app/core/pdf_engine.py` (`WordFlowDocument`, `build_word_flow_document`, `_prepare_word_flow_html_and_archive`, `_parse_qt_body_chunks`, `plan_word_flow_edits`, `build_pdf_from_word_flow_html`) + synthetic unit tests.
+- [ ] **LNX-005** *(M3)* Port `app/ui/theme.py` (light/dark QSS) and `app/ui/icons.py` (HiDPI SVG icon cache + non-personal SVG assets).
+- [ ] **LNX-006** *(M3)* Port `app/ui/floating_bar.py`, `app/ui/text_editor.py` (`InPlaceTextEditor`), `app/ui/sidebar.py` (`Pages`, `Outline`, `Notes` with count badges, live filters, tooltips, `F2`/`Delete` shortcuts, context menus), and `app/ui/ribbon.py` (keep `RibbonHeader.context_groups()` labels identical to Windows).
+- [ ] **LNX-007** *(M3)* Port `app/ui/page_widget.py` and `app/ui/main_window.py` (Linux branding `"Personal PDF Suite — Linux Edition"`, XDG/`QSettings`, tabs/context menus, reopen closed tab `Ctrl+Shift+T`, reload from disk, undo/redo, recent files, shortcuts, `QDesktopServices`/`xdg-open`, Wayland & X11). Wire `app/main.py` to launch `MainWindow`.
+- [ ] **LNX-008** *(M4)* Port `app/ui/dialogs.py` (all 14 base dialogs: `OrganizerDialog`, `SignatureDialog`, `WatermarkDialog`, `StampPropertiesDialog`, `OverlayTransformDialog`, `BatesDialog`, `SplitDialog`, `MergeDialog`, `ProtectDialog`, `MetadataDialog`, `StickyNoteDialog`, `WordFlowDialog`, `FindReplaceDialog`, and CUPS-ready `PdfPrintDialog` **without Windows `OleInitialize`**). Also include:
+  - **FEAT-040** (`app/ui/ribbon.py`): extract tiny shared color fallback helper for `QColor(...).isValid()`.
+  - **FEAT-041** (`app/ui/dialogs.py`): show selected-page count on `OrganizerDialog` `Extract Selected` button/tooltip.
+  - **WIN-BUG-043** (`app/ui/dialogs.py`): guard `SplitDialog.__init__` `total_pages` against `bool`, negative, and non-integer values.
+  - Port headless `xvfb` tests: `tests/test_gui_app.py` and `tests/test_text_editing_and_reflow.py` (generated fixtures only — never real PDFs or `Sign.jpg`).
+- [ ] **LNX-009** *(M5 — Packaging)* Add `assets/personal-pdf-suite.desktop`, icon PNG/SVG, AppStream metadata, Linux PyInstaller spec, and GitHub Actions (`archlinux:latest`) build steps for **both** `.AppImage` and Arch Linux `PKGBUILD` (`.pkg.tar.zst`).
 
-## M4 — Dialogs, CUPS Printing & Windows Parity Polish
-**Status:** Planned
-- [ ] Port all dialogs from `app/ui/dialogs.py`: `OrganizerDialog`, `SignatureDialog`, `WatermarkDialog`, `StampPropertiesDialog`, `OverlayTransformDialog`, `BatesDialog`, `SplitDialog`, `MergeDialog`, `ProtectDialog`, `MetadataDialog`, `StickyNoteDialog`, `WordFlowDialog`, `FindReplaceDialog`.
-- [ ] Adapt `PdfPrintDialog` for Linux (CUPS via Qt6 `QPrinter`, no Windows `OleInitialize`, plus `Save as PDF File...`).
-- [ ] Implement open upstream Windows items: **BUG-043**, **FEAT-040**, **FEAT-041**.
-- [ ] Verify every base-port row in [WINDOWS_PARITY.md](WINDOWS_PARITY.md) is marked `Ported` or `Linux N/A`.
+**Phase 1 Exit Criteria:** 100% parity with Windows `488fa0a`, headless `xvfb-run pytest` green, and both `.AppImage` and `.pkg.tar.zst` built via GitHub Actions.
 
-**Exit criteria:** 100% feature parity with base Windows edition (`488fa0a`).
+---
 
-## M5 — Linux Packaging & Release Automation (GitHub Actions Only)
-**Status:** Planned
-- [ ] Add `assets/personal-pdf-suite.desktop`, Linux app icon PNG/SVG, and AppStream metadata.
-- [ ] Add PyInstaller Linux spec (`personal_pdf_linux.spec`).
-- [ ] Build **both** portable `.AppImage` and Arch Linux `PKGBUILD` (`.pkg.tar.zst`) artifacts exclusively via GitHub Actions (`archlinux:latest`).
-- [ ] Finalize Arch Linux `PKGBUILD` pointing to tagged release source/checksums.
-- [ ] Tag `v2.0.0-linux` once verified on Wayland and X11.
+## Phase 2 — Newly Added Windows Features (`71cd250`, PdfCraft FM1–FM2)
 
-## M6 — PdfCraft Feature Milestones (`MS-001`..`MS-032`)
-**Status:** Queued (Windows `71cd250` already completed FM1 & FM2: `MS-001`..`MS-010`)
-- [ ] **LNX-010 (FM1 — Navigation, Reading Modes & Command Palette):** Port `MS-001`..`MS-005` (`f5f89f7`, `ade280b`, `6305d1c`, `017e6dc`, `0197609`).
-- [ ] **LNX-011 (FM2 — Layers, Attachments, Sanitize, Incremental Save & Optimize):** Port `MS-006`..`MS-010` (`40282c5`, `dde44e1`, `c6605e4`, `2746f34`, `ee96aad`).
-- [ ] **LNX-012 (FM3–FM8 — Review, Geometry, Forms, Security, Compare/OCR/Measure, CLI/MCP):** Track and implement `MS-011`..`MS-032` in [FEATURE_MILESTONES.md](FEATURE_MILESTONES.md).
+Already implemented on Windows (`personal-pdf-windows` @ `71cd250`); port directly after Phase 1:
 
-**Exit criteria:** Full parity with Windows `71cd250` (`MS-001`..`MS-010`) plus phased completion of `MS-011`..`MS-032`.
+### LNX-010 — FM1: Navigation, Reading Modes & Command Palette
+- [ ] **MS-001** **Command Palette (`Ctrl+K`)** *(Win: `f5f89f7`)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Fuzzy-search and execute any tool, mode switch, dialog, or menu command from the keyboard.
+- [ ] **MS-002** **Two-Up / Spread View Mode** *(Win: `ade280b`)* — `app/ui/main_window.py`
+  Side-by-side two-page viewing with optional Cover Page offset toggle (persisted via `QSettings` / XDG config).
+- [ ] **MS-003** **Dark-Page / Inverted Reading Mode** *(Win: `6305d1c`)* — `app/ui/page_widget.py`, `app/ui/main_window.py`
+  Toggleable page-content color inversion for night reading, independent of app UI theme.
+- [ ] **MS-004** **Logical PDF Page Labels** *(Win: `017e6dc`)* — `app/core/pdf_engine.py`, `app/ui/ribbon.py`, `app/ui/sidebar.py`
+  Parse and display logical labels (e.g., `i, ii, 1, 2, A-1`) alongside physical page numbers.
+- [ ] **MS-005** **Page Fit Mode Persistence** *(Win: `0197609`)* — `app/ui/main_window.py`
+  One-click `Fit Width`, `Fit Page`, and `Actual Size (100%)` synced across resizes and saved in XDG preferences.
+
+### LNX-011 — FM2: Document Layers, Attachments & Safe Saving
+- [ ] **MS-006** **Layers (Optional Content / OCG) Sidebar Panel** *(Win: `40282c5`)* — `app/core/pdf_engine.py`, `app/ui/sidebar.py`
+  List OCGs, toggle visibility on/off, and re-render pages immediately.
+- [ ] **MS-007** **Embedded File Attachments Manager** *(Win: `dde44e1`)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Inspect, extract/save, add, and delete embedded files stored inside a PDF.
+- [ ] **MS-008** **Sanitize Document Dialog** *(Win: `c6605e4`)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Selectively strip metadata, JavaScript actions, attachments, and optional annotations with GC rewrite.
+- [ ] **MS-009** **Incremental (Fearless) Save Mode** *(Win: `2746f34`)* — `app/core/pdf_engine.py`, `app/ui/main_window.py`
+  Append changes (`saveIncr()`) so original raw bytes remain untouched when safe, falling back cleanly to full rewrite when required.
+- [ ] **MS-010** **Optimize / Compress PDF Dialog** *(Win: `ee96aad`)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Downsample oversized embedded images, apply deflate + `garbage=4`, and preview before/after byte size.
+
+**Phase 2 Exit Criteria:** Full parity with Windows `71cd250` (`MS-001`..`MS-010`) passing under `xvfb-run` in `archlinux:latest`.
+
+---
+
+## Phase 3 — Upcoming PdfCraft Features (`LNX-012`, FM3–FM8)
+
+Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
+
+### FM3 — Review, Threaded Comments & Outlines
+- [ ] **MS-011** **Threaded Comment Replies** — `app/core/models.py`, `app/ui/dialogs.py`, `app/ui/sidebar.py`
+- [ ] **MS-012** **Review Status & Notes Filtering** — `app/core/models.py`, `app/ui/sidebar.py` (`None`, `Accepted`, `Rejected`, `Cancelled`, `Completed`)
+- [ ] **MS-013** **Explicit Annotation Appearance Streams (`/AP`)** — `app/core/pdf_engine.py` (faithful rendering in Evince/Okular/Chrome/Acrobat)
+- [ ] **MS-014** **Full Bookmark / Outline Tree Editor** — `app/core/pdf_engine.py`, `app/ui/sidebar.py` (nested children, indent/outdent, reorder, edit target)
+
+### FM4 — Page Geometry & Print Production
+- [ ] **MS-015** **Crop Pages Tool** — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/page_widget.py`
+- [ ] **MS-016** **Page Boxes Inspector & Editor** — `app/core/document_ops.py`, `app/ui/dialogs.py` (`MediaBox`, `CropBox`, `BleedBox`, `TrimBox`, `ArtBox`)
+- [ ] **MS-017** **Resize / Scale Pages** — `app/core/document_ops.py`, `app/ui/dialogs.py` (A4, Letter, Legal, custom pt/mm/in)
+- [ ] **MS-018** **Booklet & N-Up Imposition** — `app/ui/dialogs.py` (`PdfPrintDialog` 2-up, 4-up, folded booklet for CUPS/PDF output)
+
+### FM5 — Interactive Form Authoring & Data Exchange
+- [ ] **MS-019** **Form Data Import / Export (JSON / FDF / XFDF)** — `app/core/document_ops.py`, `app/ui/dialogs.py`
+- [ ] **MS-020** **Form Field Properties Inspector** — `app/core/pdf_engine.py`, `app/ui/dialogs.py`
+- [ ] **MS-021** **Interactive Form Authoring** — `app/ui/page_widget.py`, `app/ui/ribbon.py` (text, checkbox, radio, dropdown, button, signature)
+- [ ] **MS-022** **Reset Form & Required-Field Validation** — `app/core/pdf_engine.py`, `app/ui/main_window.py`
+
+### FM6 — Deep Security, Redaction & Digital Signatures
+- [ ] **MS-023** **Search-and-Redact & Multi-Phase Audit** — `app/core/document_ops.py`, `app/ui/dialogs.py` (text/regex hits, remove underlying content + GC)
+- [ ] **MS-024** **Digital Signature Inspector & Verification** — `app/core/document_ops.py`, `app/ui/dialogs.py` (`/Sig` byte-range & modification check)
+- [ ] **MS-025** **Local PKCS#12 (`.pfx`) Digital Signing** — `app/core/document_ops.py`, `app/ui/dialogs.py` (opt-in offline crypto dep; never commit real certs)
+- [ ] **MS-026** **Security & Permissions Inspector / Unlock Save** — `app/core/document_ops.py`, `app/ui/dialogs.py`
+
+### FM7 — Compare, Local OCR & Calibrated Measurements
+- [ ] **MS-027** **Compare Two PDFs Dialog** — `app/core/document_ops.py`, `app/ui/dialogs.py` (text + visual page-pair diffs)
+- [ ] **MS-028** **Local Offline OCR (Tesseract Backend)** — `app/core/document_ops.py`, `app/ui/dialogs.py` (opt-in `pacman -S tesseract tesseract-data-eng`, graceful fallback)
+- [ ] **MS-029** **Calibrated 2D Measurement Tools & CSV Export** — `app/core/models.py`, `app/ui/page_widget.py`, `app/ui/dialogs.py`
+
+### FM8 — Headless CLI & Local Automation
+- [ ] **MS-030** **Headless CLI (`python -m app.cli`)** — `app/cli.py` (inspect/search/split/merge/rotate/watermark/bates/redact/metadata/export + JSON)
+- [ ] **MS-031** **Shared Automation Tool Registry** — `app/core/automation.py`
+- [ ] **MS-032** **Opt-In Local MCP Server** — `app/mcp_server.py` (stdio, offline, zero telemetry)
+
+> **Out of Scope:** Cloud accounts, telemetry/analytics, online e-sign servers, cloud-only AI, and WebAssembly/browser ports.
+
+---
+
+## Module & Packaging Parity Snapshot
+
+| Area | Windows Edition (`71cd250`) | Linux Edition |
+| --- | --- | --- |
+| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) |
+| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009` | **Mostly Ported** (remaining: `LNX-004b`, `MS-004`/`006`/`009`) |
+| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-010` | **Queued** (`LNX-005`..`LNX-008`, `LNX-010`..`LNX-011`) |
+| Build & Artifacts | `windows-latest` / `.exe` | `archlinux:latest` / **Both `.AppImage` + `PKGBUILD`** |
+| Printing & Links | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF (`xdg-open`) |
+| Settings Storage | Windows Registry (`QSettings`) | `~/.config/Personal/Personal PDF Suite.conf` (XDG) |
+
+---
+
+## Bugs Tracker
+
+### Open Bugs
+- [ ] **LNX-BUG-001** `app/core/fonts.py` (`_discover_fontconfig_fonts`): Add cache invalidation / test override so CI verifies fallback when `fc-list` is absent or returns malformed lines.
+- [ ] **LNX-BUG-002** `app/core/signature.py` (`render_typed_signature_png`): Verify cursive/italic appearance under minimal Arch installs (`noto-fonts` / `ttf-dejavu` only).
+- [ ] **WIN-BUG-043** `app/ui/dialogs.py` (`SplitDialog.__init__`): Guard `total_pages` against `bool`, negative, and non-integer values. *(Fix during `LNX-008`)*
+
+### Upstream Windows Bugs Queued for Phase 1 (`LNX-005`..`LNX-008`)
+- **M3 (`LNX-005`–`LNX-007`):** `3b11134`, `83744ec`, `8bbcf5c` (`BUG-027`), `c32ee93` (`BUG-040`), `73be7d4` (`BUG-041`), `7ed29e4` (`BUG-042`), `8c1e46a`, `e650b26`, `2070639` (`BUG-010`), `6d3a17d` (`BUG-013`), `d8cd99e` (`BUG-011`).
+- **M4 (`LNX-008`):** `e3f6b82` (`BUG-039`), `88e945a` (`BUG-033`), `421f956` (`BUG-028`), `8ec69b4` (`BUG-025`), `389aa2c` (`BUG-037`), `f9886f1` (`BUG-007`), `046bd7b` (`BUG-001`), `2548a59` (`BUG-006`), `1acb517` (`BUG-009`).
+
+### Already Ported / Prevented Upstream Bugs
+- `ed85022` (`BUG-038`), `ba70058` — `ligatures.py` (non-string guard & preserve `?`)
+- `6969511` (`BUG-030`), `c875536` (`BUG-026`) — `signature.py` (non-string & threshold guards)
+- `a7349be` (`BUG-029`), `5ab98dd` (`BUG-032`), `2d73139` (`BUG-019`), `a548db8` (`BUG-018`), `13dbae4` (`BUG-031`), `8ddfe47` (`BUG-021`), `b02fb4e` (`BUG-020`), `aeeb497` (`BUG-022`), `39c6e21` (`BUG-012`), `05730aa` (`BUG-015`), `ee7e32b` (`BUG-016`), `0820553` (`BUG-035`), `bd76f6b` (`BUG-017`), `bd7fa83` (`BUG-034`), `c69f24f` (`BUG-024`), `d38a217`, `b5d9934` (`BUG-036`), `863fff9` (`BUG-014`), `fc5370d` (`BUG-004`) — `document_ops.py`
+- `80f19f2`, `b11cc4b` — `pdf_engine.py` (TOC bounds clamping & empty-dict prune)
