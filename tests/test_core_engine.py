@@ -1,0 +1,226 @@
+"""Unit tests for core Linux PDF operations using synthetic Indian-named fixtures."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+import numpy as np
+import pymupdf
+import pytest
+from PIL import Image, ImageDraw
+
+from app.core.document_ops import (
+    PageOp,
+    _clean_pdf_stem,
+    _hex_to_rgb01,
+    apply_watermark,
+    encrypt_pdf_aes256,
+    get_metadata,
+    merge_pdfs,
+    organize_pages,
+    parse_page_ranges,
+    split_pdf_by_ranges,
+    split_pdf_every_n,
+    update_metadata,
+    write_bytes_atomic,
+)
+from app.core.fonts import available_ui_fonts, resolve_mupdf_font, resolve_pdf_font_name
+from app.core.ligatures import heal_pdf_text
+from app.core.models import StickyNote
+from app.core.signature import extract_signature_ink_bytes, render_typed_signature_png
+
+
+def _make_sample_pdf(
+    page_count: int = 5,
+    author: str = "Aarav Sharma",
+    title: str = "Project Kaveri Technical Notes",
+) -> bytes:
+    doc = pymupdf.open()
+    try:
+        toc: list[list] = []
+        for idx in range(page_count):
+            page = doc.new_page(width=595.28, height=841.89)
+            page.insert_text(
+                (48, 72),
+                f"{title} — Page {idx + 1}",
+                fontname="hebo",
+                fontsize=18,
+            )
+            page.insert_text(
+                (48, 110),
+                f"Prepared by {author}, Bharat Systems Lab.",
+                fontname="helv",
+                fontsize=12,
+            )
+            toc.append([1, f"Section {idx + 1}: Module Overview", idx + 1])
+        doc.set_toc(toc)
+        doc.set_metadata({"title": title, "author": author, "subject": "Architecture"})
+        return doc.tobytes(deflate=True, garbage=3)
+    finally:
+        doc.close()
+
+
+def _make_synthetic_paper_signature_bytes() -> bytes:
+    im = Image.new("RGB", (360, 120), (246, 244, 238))
+    draw = ImageDraw.Draw(im)
+    draw.line([(40, 82), (110, 44), (165, 80), (240, 38), (320, 74)], fill=(20, 42, 130), width=5)
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_ligature_healing_and_guards():
+    assert heal_pdf_text("Physical Implementa\u019fon:") == "Physical Implementation:"
+    assert heal_pdf_text("single par\u019f\u019fon in \ufb01legroup") == "single partition in filegroup"
+    assert heal_pdf_text("mul\u019fple speci\ufb01c di\ufb00erent") == "multiple specific different"
+    assert heal_pdf_text("a\ufffder o\ufffden") == "after often"
+    assert heal_pdf_text("a\u014cer swi\u014c spli\u01abng") == "after swift splitting"
+    assert heal_pdf_text("non\xa0breaking\xa0space") == "non breaking space"
+    # Preserve literal '?' in URLs and questions
+    assert heal_pdf_text("https://example.org/search?q=kaveri") == "https://example.org/search?q=kaveri"
+    assert heal_pdf_text("Ready Priya? Yes!") == "Ready Priya? Yes!"
+    # Non-string guard (upstream BUG-038)
+    assert heal_pdf_text(None) is None  # type: ignore[arg-type]
+    assert heal_pdf_text(123) == 123  # type: ignore[arg-type]
+
+
+def test_font_resolution_and_aliases():
+    fonts = available_ui_fonts()
+    assert len(fonts) > 0
+    fam_calibri, bold, italic = resolve_pdf_font_name("BCDEEE+Calibri-Bold")
+    assert isinstance(fam_calibri, str) and fam_calibri
+    assert bold is True and italic is False
+    fam_times, _, is_it = resolve_pdf_font_name("TimesNewRomanPS-ItalicMT")
+    assert isinstance(fam_times, str) and fam_times
+    assert is_it is True
+    mupdf_font = resolve_mupdf_font("Consolas", bold=True)
+    assert mupdf_font is not None
+
+
+def test_signature_extraction_and_typed_signature():
+    raw = _make_synthetic_paper_signature_bytes()
+    png = extract_signature_ink_bytes(raw, remove_bg=True, threshold=215)
+    im = Image.open(io.BytesIO(png)).convert("RGBA")
+    assert im.getpixel((0, 0))[3] == 0
+    assert bool(np.any(np.array(im)[:, :, 3] > 120))
+
+    # Invalid threshold falls back safely (upstream BUG-026)
+    png_bad_thresh = extract_signature_ink_bytes(raw, remove_bg=True, threshold=float("nan"))  # type: ignore[arg-type]
+    assert len(png_bad_thresh) > 0
+
+    typed = render_typed_signature_png("Priya Nair", "#0033aa", font_style="script")
+    im2 = Image.open(io.BytesIO(typed)).convert("RGBA")
+    assert im2.width > 40 and im2.height > 20
+    assert bool(np.any(np.array(im2)[:, :, 3] > 120))
+
+    # Non-string guards (upstream BUG-030)
+    fallback = render_typed_signature_png(None, None)  # type: ignore[arg-type]
+    assert len(fallback) > 0
+
+
+def test_split_range_validation_and_execution():
+    pdf_bytes = _make_sample_pdf(page_count=5, author="Rohan Verma")
+    for bad in ("", "-", "--", "1-", "-2", "abc", "0", "0-2", "99", "1-50", "5-2", None):
+        with pytest.raises(ValueError):
+            parse_page_ranges(bad, 5)  # type: ignore[arg-type]
+    for bad_total in (0, -1, True, "5"):
+        with pytest.raises(ValueError):
+            parse_page_ranges("1", bad_total)  # type: ignore[arg-type]
+
+    assert _clean_pdf_stem(" .pdf ") == "document"
+    assert _clean_pdf_stem(None) == "document"  # type: ignore[arg-type]
+
+    parts = split_pdf_by_ranges(pdf_bytes, "1-2, 5", base_name="Kaveri_Notes.pdf")
+    assert [name for name, _ in parts] == [
+        "Kaveri_Notes_pages_1-2.pdf",
+        "Kaveri_Notes_page_5.pdf",
+    ]
+
+    every_two = split_pdf_every_n(pdf_bytes, pages_per_file=2, base_name="Nilgiri")
+    assert len(every_two) == 3
+    with pytest.raises(ValueError):
+        split_pdf_every_n(pdf_bytes, pages_per_file=True)  # type: ignore[arg-type]
+
+    d1 = pymupdf.open(stream=parts[0][1], filetype="pdf")
+    try:
+        assert len(d1) == 2
+        assert d1.get_toc(simple=True)[0][2] == 1
+    finally:
+        d1.close()
+
+
+def test_merge_and_organize_pages():
+    pdf_a = _make_sample_pdf(page_count=2, author="Ananya Iyer", title="Deccan Report A")
+    pdf_b = _make_sample_pdf(page_count=2, author="Vikram Patel", title="Deccan Report B")
+    merged = merge_pdfs([pdf_a, pdf_b])
+
+    d = pymupdf.open(stream=merged, filetype="pdf")
+    try:
+        assert len(d) == 4
+        toc = d.get_toc(simple=True)
+        assert len(toc) == 4
+        assert toc[2][2] == 3
+    finally:
+        d.close()
+
+    organized = organize_pages(
+        pdf_a,
+        [PageOp(1, 90), PageOp(None, 0), PageOp(0, 0)],
+    )
+    d2 = pymupdf.open(stream=organized, filetype="pdf")
+    try:
+        assert len(d2) == 3
+        assert d2[0].rotation == 90
+    finally:
+        d2.close()
+
+
+def test_watermark_metadata_encryption_and_atomic_write(tmp_path: Path):
+    sample = _make_sample_pdf(page_count=2, author="Meera Deshmukh", title="Draft Spec")
+    assert _hex_to_rgb01(None) == (0.0, 0.0, 0.0)  # type: ignore[arg-type]
+
+    wm = apply_watermark(
+        sample,
+        text="INTERNAL - BHARAT LAB",
+        angle=float("nan"),  # type: ignore[arg-type]
+        opacity=float("inf"),
+        font_size=True,  # type: ignore[arg-type]
+        color_hex="#cc0000",
+    )
+    dwm = pymupdf.open(stream=wm, filetype="pdf")
+    try:
+        assert "INTERNAL - BHARAT LAB" in dwm[0].get_text()
+    finally:
+        dwm.close()
+
+    updated = update_metadata(
+        sample,
+        {"title": "Final Spec", "author": "Kabir Reddy", "subject": None},  # type: ignore[dict-item]
+    )
+    meta = get_metadata(updated)
+    assert meta["title"] == "Final Spec"
+    assert meta["author"] == "Kabir Reddy"
+    assert meta["subject"] == ""
+    assert meta["pageCount"] == 2
+
+    with pytest.raises(ValueError):
+        encrypt_pdf_aes256(sample, None)  # type: ignore[arg-type]
+    enc = encrypt_pdf_aes256(sample, "Kaveri@2026")
+    denc = pymupdf.open(stream=enc, filetype="pdf")
+    try:
+        assert denc.needs_pass
+        assert denc.authenticate("Kaveri@2026") > 0
+    finally:
+        denc.close()
+
+    out_path = tmp_path / "sneha_kulkarni_output.pdf"
+    write_bytes_atomic(str(out_path), updated)
+    assert out_path.read_bytes() == updated
+
+
+def test_sticky_note_model_position():
+    note = StickyNote(page_idx=0, x=12.0, y=24.0, text="Review with Arjun Menon")
+    assert note.pos == (12.0, 24.0)
+    note.pos = (48.0, 64.0)
+    assert note.x == 48.0 and note.y == 64.0
