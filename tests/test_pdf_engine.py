@@ -19,10 +19,13 @@ from app.core.models import (
 )
 from app.core.pdf_engine import (
     PDFDocumentEngine,
+    build_pdf_from_word_flow_html,
+    build_word_flow_document,
     compile_text_pattern,
     create_blank_pdf_bytes,
     create_sample_pdf_bytes,
     measure_html_height,
+    plan_word_flow_edits,
     qt_html_to_clean_html,
     split_html_to_fit,
 )
@@ -336,5 +339,161 @@ def test_burn_in_overlays_and_permanent_redaction():
         assert applied == 1
         assert eng.redactions == {}
         assert eng.search_text("Ananya Iyer") == []
+    finally:
+        eng.close()
+
+
+def _make_word_flow_fixture_pdf() -> bytes:
+    """Build a synthetic PDF with multiple paragraphs, an embedded chart image, and a dark code box."""
+    import io as _io
+
+    from PIL import Image, ImageDraw
+
+    # Tiny synthetic "chart" PNG (non-personal, programmatically generated)
+    chart = Image.new("RGB", (220, 120), (255, 255, 255))
+    draw = ImageDraw.Draw(chart)
+    for x, h in ((30, 70), (70, 40), (110, 100), (150, 60), (190, 90)):
+        draw.rectangle([x, 120 - h, x + 18, 120], fill=(37, 99, 235))
+    chart_buf = _io.BytesIO()
+    chart.save(chart_buf, format="PNG")
+    chart_bytes = chart_buf.getvalue()
+
+    doc = pymupdf.open()
+    try:
+        page = doc.new_page(width=595.28, height=841.89)
+        page.insert_htmlbox(
+            pymupdf.Rect(44, 72, 550, 160),
+            "<p><b>Overview — Project Kaveri</b> by <span style='color:#2563eb'>Sneha Kulkarni</span>, "
+            "Bharat Systems Lab.</p>"
+            "<p>Physically, tables are stored in 8 KB pages and indexed by allocation units.</p>",
+        )
+        # Embedded chart image with a text caption after it (Word-Flow reading order)
+        page.insert_image(
+            pymupdf.Rect(44, 200, 264, 320),
+            stream=chart_bytes,
+        )
+        page.insert_text((44, 350), "Figure 1: Quarterly allocation units", fontsize=10)
+        # Dark code box (drawing with dark fill) pretending to be a code block
+        page.draw_rect(pymupdf.Rect(44, 380, 540, 470), fill=(0.12, 0.13, 0.15), color=(0.12, 0.13, 0.15))
+        page.insert_htmlbox(
+            pymupdf.Rect(52, 388, 532, 460),
+            '<p style="color:#e2e8f0;">SELECT Obj.name<br/>FROM sys.allocation_units au<br/>'
+            "WHERE au.type = 1</p>",
+        )
+        page.insert_text((44, 500), "Reviewed by Arjun Menon, Nilgiri DevOps.", fontsize=10)
+        return doc.tobytes(deflate=True, garbage=3)
+    finally:
+        doc.close()
+
+
+def test_word_flow_story_pagination_and_redaction():
+    # Long synthetic content must cascade across multiple crisp vector pages
+    long_html = "<h2>Kaveri Review</h2>" + "".join(
+        f"<p>Paragraph #{i}: Crisp vector Word-Flow output spanning multiple pages cleanly.</p>"
+        for i in range(1, 35)
+    )
+    pdf_bytes = build_pdf_from_word_flow_html(long_html)
+    d = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        assert len(d) >= 2
+        assert "Paragraph #1:" in d[0].get_text("text")
+        assert "Paragraph #34:" in d[-1].get_text("text")
+    finally:
+        d.close()
+
+
+def test_word_flow_build_document_preserves_images_dark_boxes_and_contrast():
+    eng = PDFDocumentEngine(_make_word_flow_fixture_pdf(), "kaveri-wordflow.pdf")
+    try:
+        wf_doc = build_word_flow_document(eng)
+        assert len(wf_doc.image_resources) >= 1
+        assert len(wf_doc.image_order) == len(wf_doc.image_resources)
+        assert "wf_img_p0_0.png" in wf_doc.initial_html
+        # Reading order: text block before its embedded chart image
+        assert wf_doc.initial_html.index("Physically, tables are stored") < wf_doc.initial_html.index(
+            "wf_img_p0_0.png"
+        )
+
+        rebuilt = build_pdf_from_word_flow_html(
+            wf_doc.initial_html,
+            page_size=eng.get_page_size(0),
+            image_resources=wf_doc.image_resources,
+        )
+        d = pymupdf.open(stream=rebuilt, filetype="pdf")
+        try:
+            total_imgs = sum(len(pg.get_image_info()) for pg in d)
+            assert total_imgs >= 1
+            full_txt = "\n".join(pg.get_text("text") for pg in d)
+            assert "allocation units" in full_txt
+            assert "Sneha Kulkarni" in full_txt
+            assert "SELECT Obj.name" in full_txt
+            assert "sys.allocation_units" in full_txt
+            # Dark code background must be painted behind the pale code block
+            has_dark_box = any(
+                dr.get("fill")
+                and max(dr["fill"]) < 0.35
+                and dr["rect"].width > 120
+                for pg in d
+                for dr in pg.get_drawings()
+            )
+            assert has_dark_box
+        finally:
+            d.close()
+    finally:
+        eng.close()
+
+    # White ink on a white paragraph must darken automatically to stay legible
+    contrast_pdf = build_pdf_from_word_flow_html(
+        '<div><p><span style="color:#ffffff;">Hidden White Ink</span></p></div>'
+    )
+    dc = pymupdf.open(stream=contrast_pdf, filetype="pdf")
+    try:
+        spans = [
+            sp
+            for b in dc[0].get_text("dict")["blocks"]
+            if b["type"] == 0
+            for ln in b["lines"]
+            for sp in ln["spans"]
+        ]
+        assert any("Hidden White Ink" in s["text"] and s["color"] != 0xFFFFFF for s in spans)
+    finally:
+        dc.close()
+
+
+def test_plan_word_flow_edits_maps_edits_and_falls_back_on_image_change():
+    eng = PDFDocumentEngine(_make_word_flow_fixture_pdf(), "kaveri-plan.pdf")
+    try:
+        wf_doc = build_word_flow_document(eng)
+        # Baseline vs final both equal -> no pending changes
+        changes = plan_word_flow_edits(wf_doc.initial_html, wf_doc.initial_html, wf_doc)
+        assert changes == [] or changes is None
+    finally:
+        eng.close()
+
+    # Simulate user overwriting the first anchored paragraph with two new paragraphs
+    eng = PDFDocumentEngine(_make_word_flow_fixture_pdf(), "kaveri-plan2.pdf")
+    try:
+        wf_doc = build_word_flow_document(eng)
+        # Replace the text located in the first anchor (Overview) keeping image in place
+        anchor_idx = wf_doc.initial_html.find(
+            "Overview" if "Overview" in wf_doc.initial_html else "Physically"
+        )
+        final_html = (
+            wf_doc.initial_html[:anchor_idx]
+            + "Replaced Paragraph One. Second New Paragraph."
+            + wf_doc.initial_html[anchor_idx + 17 :]
+        )
+        # The image is untouched so the planner should map the edit to block 0
+        changes = plan_word_flow_edits(wf_doc.initial_html, final_html, wf_doc)
+        assert changes is not None
+        assert len(changes) >= 1
+        op, prev = changes[0]
+        assert prev is None
+        assert "Replaced Paragraph One." in op.new_text
+        assert "Second New Paragraph." in op.new_text
+
+        # Removing an embedded image forces fallback to full Story rebuild (None)
+        broken_html = wf_doc.initial_html.replace("wf_img_p0_0.png", "removed_img.png")
+        assert plan_word_flow_edits(wf_doc.initial_html, broken_html, wf_doc) is None
     finally:
         eng.close()
