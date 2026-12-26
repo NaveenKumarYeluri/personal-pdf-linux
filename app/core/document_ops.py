@@ -1,7 +1,8 @@
-"""Document-level PDF operations (slice 1): split, merge, organize, watermark, metadata, security."""
+"""Document-level PDF operations: split, merge, organize, watermark, Bates, security, export."""
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -11,6 +12,7 @@ from dataclasses import dataclass
 import pymupdf
 
 from app.core.fonts import resolve_mupdf_font
+from app.core.ligatures import heal_pdf_text
 
 A4_WIDTH = 595.28
 A4_HEIGHT = 841.89
@@ -205,6 +207,7 @@ def organize_pages(pdf_bytes: bytes, operations: list[PageOp]) -> bytes:
     src = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     out_doc = pymupdf.open()
     try:
+        bates_cfg = strip_bates_from_doc(src)
         old_toc = src.get_toc(simple=True)
         old_to_new: dict[int, int] = {}
 
@@ -243,6 +246,9 @@ def organize_pages(pdf_bytes: bytes, operations: list[PageOp]) -> bytes:
                 prev_lvl = safe_lvl
             if remapped_toc:
                 out_doc.set_toc(remapped_toc)
+
+        if bates_cfg:
+            apply_bates_to_doc(out_doc, **bates_cfg)
 
         return out_doc.tobytes(deflate=True, garbage=3)
     finally:
@@ -338,6 +344,200 @@ def apply_watermark(
         doc.close()
 
 
+BATES_OCG_NAME = "PersonalPDF_Bates"
+_BATES_CATALOG_KEY = "PersonalPDFBates"
+
+
+def _safe_bates_int(value: object, default: int) -> int:
+    if value is None or isinstance(value, bool):
+        return default
+    if isinstance(value, float) and not math.isfinite(value):
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def normalize_bates_config(cfg: dict | None) -> dict | None:
+    """Return canonical Bates numbering configuration dict, or None."""
+    if not cfg:
+        return None
+    return {
+        "fmt": str(cfg.get("fmt") or "Page {page} of {total}"),
+        "position": str(cfg.get("position") or "bottom-center"),
+        "start_number": max(1, _safe_bates_int(cfg.get("start_number"), 1)),
+        "prefix": str(cfg.get("prefix") or "").strip(),
+        "font_size": max(7, min(36, _safe_bates_int(cfg.get("font_size"), 10))),
+        "color_hex": str(cfg.get("color_hex") or "#333333"),
+    }
+
+
+def _pdf_ascii_string_literal(text: str) -> str:
+    escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    return f"({escaped})"
+
+
+def strip_bates_from_doc(doc: pymupdf.Document) -> dict | None:
+    """Remove any existing PersonalPDF Bates OCG markings from doc and return saved config if any."""
+    ocgs = doc.get_ocgs() or {}
+    oc_xrefs = {xref for xref, info in ocgs.items() if info.get("name") == BATES_OCG_NAME}
+    key_type, key_val = doc.xref_get_key(doc.pdf_catalog(), _BATES_CATALOG_KEY)
+    extracted: dict | None = None
+    if key_type == "string" and key_val:
+        try:
+            raw_obj = json.loads(key_val)
+            if isinstance(raw_obj, dict):
+                extracted = normalize_bates_config(raw_obj)
+        except Exception:
+            extracted = None
+
+    if not oc_xrefs and key_type == "null":
+        return None
+
+    if oc_xrefs:
+        oc_alt = "|".join(str(x) for x in sorted(oc_xrefs))
+        prop_re = re.compile(rf"/([A-Za-z0-9._-]+)\s+(?:{oc_alt})\s+0\s+R\b")
+        for page in doc:
+            _, props_raw = doc.xref_get_key(page.xref, "Resources/Properties")
+            mc_names = prop_re.findall(props_raw or "")
+            if not mc_names:
+                continue
+            mc_pat = b"|".join(re.escape(name.encode("ascii")) for name in mc_names)
+            oc_block_re = re.compile(rb"/OC\s+/(" + mc_pat + rb")\s+BDC\b[\s\S]*?\bEMC")
+            for c_xref in page.get_contents():
+                stream = doc.xref_stream(c_xref)
+                if not stream:
+                    continue
+                cleaned = oc_block_re.sub(b"", stream)
+                if cleaned != stream:
+                    doc.update_stream(c_xref, cleaned)
+
+        for xref in oc_xrefs:
+            try:
+                doc.xref_set_key(xref, "Name", "(PersonalPDF_Bates_Old)")
+            except Exception:
+                pass
+        ocp_type, _ = doc.xref_get_key(doc.pdf_catalog(), "OCProperties")
+        if ocp_type != "null":
+            remaining = {x for x in ocgs if x not in oc_xrefs and ocgs[x].get("name") != "PersonalPDF_Bates_Old"}
+            if not remaining:
+                doc.xref_set_key(doc.pdf_catalog(), "OCProperties", "null")
+            else:
+                for x in oc_xrefs:
+                    ref_tok = f"{x} 0 R"
+                    for subkey in ("OCProperties/OCGs", "OCProperties/D/ON", "OCProperties/D/OFF", "OCProperties/D/Order"):
+                        st, sv = doc.xref_get_key(doc.pdf_catalog(), subkey)
+                        if st == "array" and ref_tok in sv:
+                            updated_arr = re.sub(rf"\b{x}\s+0\s+R\s*", "", sv)
+                            doc.xref_set_key(doc.pdf_catalog(), subkey, updated_arr)
+
+    if key_type != "null":
+        doc.xref_set_key(doc.pdf_catalog(), _BATES_CATALOG_KEY, "null")
+    return extracted
+
+
+def format_bates_label(fmt_str: str, page_num: int, last_num: int, prefix: str = "") -> str:
+    """Render a single Bates/header/footer label from format template and optional prefix."""
+    tmpl = fmt_str if isinstance(fmt_str, str) and fmt_str.strip() else "Page {page} of {total}"
+    label = tmpl.replace("{page}", str(page_num)).replace("{total}", str(last_num))
+    clean_pref = prefix.strip() if isinstance(prefix, str) else ""
+    return f"{clean_pref} {label}" if clean_pref else label
+
+
+def apply_bates_to_doc(
+    doc: pymupdf.Document,
+    fmt: str = "Page {page} of {total}",
+    position: str = "bottom-center",
+    start_number: int = 1,
+    prefix: str = "",
+    font_size: int = 10,
+    color_hex: str = "#333333",
+) -> dict[int, tuple[str, tuple[float, float, float, float]]]:
+    """Strip prior PersonalPDF Bates numbers (if any) and draw crisp vector Bates text onto doc."""
+    strip_bates_from_doc(doc)
+    cfg = normalize_bates_config(
+        {
+            "fmt": fmt,
+            "position": position,
+            "start_number": start_number,
+            "prefix": prefix,
+            "font_size": font_size,
+            "color_hex": color_hex,
+        }
+    )
+    assert cfg is not None
+
+    total = len(doc)
+    start_num = cfg["start_number"]
+    fsize = cfg["font_size"]
+    rgb = _hex_to_rgb01(cfg["color_hex"])
+    pref = cfg["prefix"]
+    fmt_str = cfg["fmt"]
+    pos_str = cfg["position"]
+    font = pymupdf.Font("helv")
+
+    oc_xref = doc.add_ocg(BATES_OCG_NAME, on=True)
+    doc.xref_set_key(
+        doc.pdf_catalog(),
+        _BATES_CATALOG_KEY,
+        _pdf_ascii_string_literal(json.dumps(cfg, ensure_ascii=True)),
+    )
+
+    placed: dict[int, tuple[str, tuple[float, float, float, float]]] = {}
+    for idx, page in enumerate(doc):
+        num = start_num + idx
+        last_num = start_num + total - 1
+        label = format_bates_label(fmt_str, num, last_num, pref)
+        tw = font.text_length(label, fontsize=fsize)
+        w, h = page.rect.width, page.rect.height
+
+        if pos_str == "bottom-left":
+            x, y = 35.0, h - 24.0
+        elif pos_str == "bottom-right":
+            x, y = max(20.0, w - tw - 35.0), h - 24.0
+        elif pos_str == "top-left":
+            x, y = 35.0, 28.0
+        elif pos_str == "top-center":
+            x, y = max(20.0, (w - tw) / 2.0), 28.0
+        elif pos_str == "top-right":
+            x, y = max(20.0, w - tw - 35.0), 28.0
+        else:  # bottom-center
+            x, y = max(20.0, (w - tw) / 2.0), h - 24.0
+
+        rot = int(page.rotation or 0) % 360
+        pt_raw = pymupdf.Point(x, y) * page.derotation_matrix if rot else pymupdf.Point(x, y)
+        page.insert_text(pt_raw, label, fontname="helv", fontsize=fsize, color=rgb, rotate=rot, oc=oc_xref)
+        placed[idx] = (label, (x - 4.0, y - fsize * 1.4, x + tw + 4.0, y + fsize * 0.6))
+    return placed
+
+
+def apply_bates_numbering(
+    pdf_bytes: bytes,
+    fmt: str = "Page {page} of {total}",
+    position: str = "bottom-center",
+    start_number: int = 1,
+    prefix: str = "",
+    font_size: int = 10,
+    color_hex: str = "#333333",
+) -> bytes:
+    """Apply dynamic header/footer page or Bates numbering to every page without overlapping prior Bates."""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        apply_bates_to_doc(
+            doc,
+            fmt=fmt,
+            position=position,
+            start_number=start_number,
+            prefix=prefix,
+            font_size=font_size,
+            color_hex=color_hex,
+        )
+        return doc.tobytes(deflate=True, garbage=3)
+    finally:
+        doc.close()
+
+
 def get_metadata(pdf_bytes: bytes) -> dict[str, str | int]:
     """Read document metadata dictionary and page count."""
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
@@ -395,6 +595,70 @@ def encrypt_pdf_aes256(
             deflate=True,
             garbage=3,
         )
+    finally:
+        doc.close()
+
+
+def flatten_form_fields(pdf_bytes: bytes) -> tuple[bytes, int]:
+    """Bake interactive PDF form widgets permanently into page graphics."""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        widget_count = sum(1 for page in doc for _ in page.widgets())
+        if widget_count == 0:
+            return pdf_bytes, 0
+        doc.bake(annots=False, widgets=True)
+        return doc.tobytes(deflate=True, garbage=3), widget_count
+    finally:
+        doc.close()
+
+
+def export_page_image(
+    pdf_bytes: bytes, page_idx: int, dpi: int = 200, fmt: str = "png"
+) -> bytes:
+    """Render a single PDF page to PNG or JPEG bytes."""
+    if isinstance(page_idx, bool) or not isinstance(page_idx, int):
+        raise ValueError("Page index must be an integer.")
+    if isinstance(dpi, bool) or not isinstance(dpi, int) or dpi < 1:
+        raise ValueError("Export DPI must be an integer of 1 or greater.")
+    fmt_val = fmt.strip().lower() if isinstance(fmt, str) else ""
+    if fmt_val not in ("png", "jpg", "jpeg"):
+        raise ValueError(f"Unsupported export image format: {fmt!r}. Use 'png', 'jpg', or 'jpeg'.")
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        if len(doc) == 0:
+            raise ValueError("The PDF document contains no pages.")
+        page = doc[max(0, min(page_idx, len(doc) - 1))]
+        zoom = dpi / 72.0
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+        return pix.tobytes(output=fmt_val)
+    finally:
+        doc.close()
+
+
+def _extract_page_clean_text(page: pymupdf.Page) -> str:
+    rot = int(page.rotation or 0) % 360
+    rm = page.rotation_matrix if rot else None
+    raw_blocks = page.get_text("blocks") or []
+    text_blocks = [b for b in raw_blocks if len(b) >= 7 and b[6] == 0 and str(b[4]).strip()]
+    if text_blocks:
+        def _block_key(b: tuple) -> tuple[int, float]:
+            r = pymupdf.Rect(b[:4]) * rm if rm is not None else pymupdf.Rect(b[:4])
+            return (int(round(float(r.y0) / 4.0)), float(r.x0))
+
+        text_blocks.sort(key=_block_key)
+        return "\n\n".join(heal_pdf_text(str(b[4])).strip() for b in text_blocks)
+    return heal_pdf_text(page.get_text("text")).strip()
+
+
+def extract_clean_text(pdf_bytes: bytes) -> str:
+    """Extract healed plain text from all pages of the PDF in visual reading order."""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        chunks: list[str] = []
+        for idx, page in enumerate(doc):
+            txt = _extract_page_clean_text(page)
+            chunks.append(f"--- Page {idx + 1} ---\n{txt.strip()}\n")
+        return "\n".join(chunks)
     finally:
         doc.close()
 
