@@ -31,14 +31,15 @@ flowchart LR
 **Exit criteria:** All M1 core tests pass on GitHub Actions (`archlinux:latest`).
 
 ## M2 — PDF Engine, Vector Text Editing & Reflow
-**Status:** In Progress
+**Status:** Almost Done (Word-Flow helpers queued as **LNX-004b**)
 - [x] Port `PDFDocumentEngine` preview/cache lifecycle, RGB/RGBA & thumbnail rendering, links, forms, Bates/sticky-note lifting, encryption, and snapshots.
 - [x] Synthetic `create_sample_pdf_bytes()` using fictional Indian author/document examples (*Priya Nair — Project Kaveri Quarterly Review*).
 - [x] Full-text search (`compile_text_pattern`, ligature-healed hits, case-sensitive & whole-word) and clamped `get_toc()`.
-- [ ] Structural text block extraction with ligature healing and Linux font resolution.
-- [ ] In-place vector text editing (`insert_htmlbox` / `Story` + redaction + ToUnicode repair), paragraph reflow, Word-Flow continuous editing, regex find/replace.
-- [ ] Annotations/markups/stamps/whiteout/true redaction burn-in pipeline.
-- [ ] Port `tests/test_text_editing_and_reflow.py` using generated PDFs only.
+- [x] Structural text block extraction with ligature healing and Linux font resolution.
+- [x] In-place vector text editing (`insert_htmlbox` / `Story` + redaction + ToUnicode repair), paragraph reflow, and regex find/replace.
+- [x] Annotations/markups/stamps/whiteout/true redaction burn-in pipeline (`build_final_pdf_bytes`, `apply_pending_redactions`).
+- [ ] Port Word-Flow helpers (`WordFlowDocument`, `build_word_flow_document`, `plan_word_flow_edits`, `build_pdf_from_word_flow_html`) — **LNX-004b**.
+- [ ] Port `tests/test_text_editing_and_reflow.py` using generated PDFs only (core tests already in `tests/test_pdf_engine.py`).
 
 **Exit criteria:** All engine, reflow, redaction, and search tests pass in CI with zero personal fixtures.
 

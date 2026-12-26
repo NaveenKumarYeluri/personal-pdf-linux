@@ -38,12 +38,12 @@ These fixes from `personal-pdf-windows` (up to `488fa0a`) are **already built in
 | Ported | `c69f24f` (**BUG-024**), `d38a217` | Guard `bool`, `None`, and non-finite fields in `normalize_bates_config` | `app/core/document_ops.py` |
 | Ported | `b5d9934` (**BUG-036**), `863fff9` (**BUG-014**), `fc5370d` (**BUG-004**) | Strictly validate `page_idx`, `dpi`, and `fmt` in `export_page_image` | `app/core/document_ops.py` |
 | Ported | `80f19f2` | Clamp TOC page indices to document bounds in `get_toc` | `app/core/pdf_engine.py` |
+| Ported | `b11cc4b` | Prune empty page dicts in `remove_in_place_edit` | `app/core/pdf_engine.py` |
 
-## Upstream Bugs Queued for M2–M4
+## Upstream Bugs Queued for M3–M4
 
 | Upstream Ref | Summary | Target Milestone |
 | --- | --- | --- |
-| `b11cc4b` | `PDFDocumentEngine` empty-dict prune in `remove_in_place_edit` | M2 (LNX-004) |
 | `3b11134`, `83744ec`, `8bbcf5c` (**BUG-027**), `c32ee93` (**BUG-040**), `73be7d4` (**BUG-041**) | Canvas, icons, and ribbon color/angle guards | M3 |
 | `7ed29e4` (**BUG-042**), `8c1e46a`, `e650b26`, `2070639` (**BUG-010**), `6d3a17d` (**BUG-013**), `d8cd99e` (**BUG-011**) | Sidebar, tab context menu, link warnings | M3 |
 | `e3f6b82` (**BUG-039**), `88e945a` (**BUG-033**), `421f956` (**BUG-028**), `8ec69b4` (**BUG-025**), `389aa2c` (**BUG-037**), `f9886f1` (**BUG-007**), `046bd7b` (**BUG-001**), `2548a59` (**BUG-006**), `1acb517` (**BUG-009**) | Dialog input, print dedupe, signature QSettings resilience | M4 |

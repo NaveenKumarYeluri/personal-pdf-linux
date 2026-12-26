@@ -2,12 +2,12 @@
 
 > **AI agents:** read [AGENTS.md](AGENTS.md) first. Keep every item small enough to land in 1–2 single-purpose commits with tests.
 
-Current Milestone: **M2 — PDF Engine & Vector Text Editing** (in progress; **LNX-003 done**).
+Current Milestone: **M3 — Native Qt6 Viewer, Canvas & Navigation UI** (next up; **M0, M1, and LNX-003/LNX-004 core engine done**).
 Windows Reference Baseline: `personal-pdf-windows` @ `488fa0a`.
 
 ## Next Up (Small Tasks)
 
-- [ ] **LNX-004** (M2) Port vector in-place text editing, reflow, and burn-in pipeline in `app/core/pdf_engine.py`.
+- [ ] **LNX-004b** (M2/M4) Port Word-Flow helpers in `app/core/pdf_engine.py` (`WordFlowDocument`, `build_word_flow_document`, `_prepare_word_flow_html_and_archive`, `_parse_qt_body_chunks`, `plan_word_flow_edits`, `build_pdf_from_word_flow_html`).
 - [ ] **LNX-005** (M3) Port `app/ui/theme.py` and `app/ui/icons.py` plus SVG icon assets (verify no personal data).
 - [ ] **LNX-006** (M3) Port `app/ui/floating_bar.py`, `app/ui/text_editor.py`, `app/ui/sidebar.py`, `app/ui/ribbon.py`.
 - [ ] **LNX-007** (M3) Port `app/ui/page_widget.py` and `app/ui/main_window.py` with Linux branding (`Personal PDF Suite — Linux Edition`) and `QDesktopServices` / `xdg-open` verification.
@@ -49,3 +49,7 @@ Windows Reference Baseline: `personal-pdf-windows` @ `488fa0a`.
 - `88622d4` — `docs(m1): mark LNX-001, LNX-002, and M1 complete with commit hashes`
 - `a34b7f8` — `feat(engine): port core PDFDocumentEngine read, render, search, TOC (LNX-003)`
 - `dd744fd` — `test(engine): add PDFDocumentEngine core tests with Indian fixtures`
+- `b57609d` — `docs(m2): mark LNX-003 done with commit hashes`
+- `9ac9aa8` — `feat(engine): add HTML split, measure, and reflow helpers (LNX-004)`
+- `5c7bf63` — `feat(engine): port text block edit, reflow, and burn-in pipeline (LNX-004)`
+- `c9940e2` — `test(engine): cover text edit, reflow, find/replace, burn-in, redaction`

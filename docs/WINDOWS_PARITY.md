@@ -24,7 +24,7 @@ This file is the single source of truth linking every Windows module and feature
 | `app/core/fonts.py` | `app/core/fonts.py` | **Ported (Linux-native)** | Replaces `winreg` + Windows font dir with `fc-list` (`fontconfig`) + Linux font dirs + open-source catalog & alias mapping. Exports `get_font_archive()`. |
 | `app/core/signature.py` | `app/core/signature.py` | **Ported (Linux-native)** | Adaptive ink extraction + Linux fontconfig/fallback lookup for script/serif/classic typed signatures. |
 | `app/core/document_ops.py` | `app/core/document_ops.py` | **Ported** | Full core parity: split, merge, organize (with Bates preservation), watermark, Bates OCG, metadata, AES-256 encrypt, flatten forms, export image/text, atomic write. |
-| `app/core/pdf_engine.py` | `app/core/pdf_engine.py` | **Partial (LNX-003)** | Core read/render/search/TOC/links/forms/snapshots/encryption & Indian sample PDF done. Remaining: text block extraction, vector edit, reflow, Word-Flow, burn-in (**LNX-004**). |
+| `app/core/pdf_engine.py` | `app/core/pdf_engine.py` | **Mostly Ported (LNX-003, LNX-004)** | Read/render/search/TOC/links/forms/snapshots, text block extraction, vector edit/reflow, find/replace, burn-in & redactions done. Remaining: Word-Flow helpers (**LNX-004b**). |
 | *(Linux new)* | `app/core/platform_paths.py` | **Ported (Linux-native)** | XDG Base Directory paths (`~/.config`, `~/.local/share`, `~/.cache`). |
 
 ## UI Modules
@@ -54,8 +54,8 @@ This file is the single source of truth linking every Windows module and feature
 | Metadata & Security | Read/write metadata, modified count, Clear/Reset (**FEAT-022**, **FEAT-026**, **FEAT-032**), AES-256 protect + password strength (**FEAT-024**) | M1 (core), M4 (UI) | Core Ported |
 | Signatures | Adaptive paper background removal, typed signature PNG, saved signature management (`QSettings`) | M1 (core), M4 (UI) | Core Ported |
 | Ligature Healing | CMap repair (`\u019f`, `\ufb00-\ufb06`, `\u014c`), preserve `?`, healed-char status | M1 (core), M3 (UI) | Core Ported |
-| Vector Text Editing & Reflow | In-place rich text edit, redaction + `insert_htmlbox`/`Story`, Word-Flow mode | M2 (engine), M3–M4 (UI) | Planned |
-| Annotations & Redaction | Pen, highlighter, shapes, markup, sticky notes, whiteout, true MuPDF redaction | M2 (engine), M3 (UI) | Models Ported |
+| Vector Text Editing & Reflow | In-place rich text edit, redaction + `insert_htmlbox`/`Story`, Word-Flow mode | M2 (engine), M3–M4 (UI) | Core Engine Ported (Word-Flow: LNX-004b) |
+| Annotations & Redaction | Pen, highlighter, shapes, markup, sticky notes, whiteout, true MuPDF redaction | M2 (engine), M3 (UI) | Core Engine Ported |
 | Search & Find/Replace | Full-text search, regex find/replace, Swap & Clear buttons (**FEAT-005**, **FEAT-034**, **FEAT-036**) | M2 (engine), M4 (UI) | Planned |
 | Tabs, Sidebar & UX | Tab context menu, reopen closed tab (`Ctrl+Shift+T`), reload from disk, count badges, live filters & match tooltips (**FEAT-001**..**FEAT-011**, **FEAT-037**) | M3 | Planned |
 | Printing & Export | Print preview/CUPS (`PdfPrintDialog`), duplicate-page notice (**FEAT-008**), PNG/text export, form flattening | M1 (core), M4 (UI) | Core Ported |
