@@ -17,20 +17,19 @@ Start here depending on your role:
 | [docs/WINDOWS_PARITY.md](docs/WINDOWS_PARITY.md) | Side-by-side feature matrix linked to Windows commits & modules |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module design, Windows-to-Linux adaptation layer, invariants |
 | [docs/GIT_AND_PRIVACY.md](docs/GIT_AND_PRIVACY.md) | Small-commit convention, branch/history hygiene, Indian sample naming, no-personal-data rules |
-| [docs/CI_AND_BUILDS.md](docs/CI_AND_BUILDS.md) | GitHub Actions-first build strategy & light local laptop checks |
+| [docs/CI_AND_BUILDS.md](docs/CI_AND_BUILDS.md) | GitHub Actions Arch Linux build strategy & light local checks |
 | [BACKLOG.md](BACKLOG.md) | Active session queue of next small tasks |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Contributor checklist |
 
 ## Build & Run Policy
 
-- **Application builds & packaging** (`.AppImage`, Arch `PKGBUILD`, full Xvfb GUI test matrix) run **exclusively in GitHub Actions** ([.github/workflows/build-linux.yml](.github/workflows/build-linux.yml)).
-- **Light development checks** (unit tests, syntax checks, targeted offscreen Qt tests) can run on a laptop:
+- **Application builds, testing & packaging** (`.AppImage`, Arch `PKGBUILD`, headless `xvfb` GUI test suite) run in the **Arch Linux (`archlinux:latest`)** environment via GitHub Actions ([.github/workflows/build-linux.yml](.github/workflows/build-linux.yml)).
+- **Light checks on Arch Linux:**
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate  # On Windows dev laptop: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+sudo pacman -S --needed python pyside6 python-pymupdf python-pillow python-numpy python-pytest python-pytest-qt fontconfig ttf-liberation ttf-dejavu noto-fonts ttf-carlito ttf-caladea
 pytest -v tests/test_core_engine.py
+python -m app.main --check
 ```
 
 ## Privacy & Naming Conventions

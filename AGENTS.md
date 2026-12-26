@@ -32,19 +32,17 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 1. **Small commits always**: One logical fix, feature, doc, or test per commit (`feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, `test(scope): ...`, `chore(scope): ...`). Never bundle unrelated modules into one commit.
 2. **Zero personal data in git**: Never copy `test-docs/`, real PDFs, scanned signatures (e.g., `Sign.jpg`), emails, API keys, or hardcoded personal absolute paths into this repo. Rely on `.gitignore` and generate fixtures in code.
 3. **Indian names everywhere possible**: Use fictional Indian names in docs, sample PDFs, test cases, default placeholders, and commit examples (e.g., *Aarav Sharma*, *Priya Nair*, *Rohan Verma*, *Ananya Iyer*, *Vikram Patel*, *Meera Deshmukh*, *Kabir Reddy*, *Sneha Kulkarni*).
-4. **GitHub Actions builds only**: Do **not** run heavy packaging (`pyinstaller`, `appimagetool`, `makepkg`) on the developer laptop. Use GitHub Actions ([.github/workflows/build-linux.yml](.github/workflows/build-linux.yml)) for full builds/artifacts. Only run **light** checks locally (`pytest` on core/targeted tests, `python -m compileall`, `git status`).
+4. **GitHub Actions Arch Linux builds only**: Do **not** run heavy packaging (`pyinstaller`, `appimagetool`, `makepkg`) locally. Use GitHub Actions ([.github/workflows/build-linux.yml](.github/workflows/build-linux.yml), running in `archlinux:latest`) for full builds/artifacts. Only run **light** checks locally (`pytest` on core/targeted tests, `python -m compileall`, `git status`).
 5. **Local commits unless asked to push**: Make commits locally; push to remote only when the user explicitly requests it.
 6. **Sync with Windows reference**: When porting a feature or fix from `personal-pdf-windows`, cite the Windows commit hash or ID (`BUG-xxx` / `FEAT-xxx`) in [docs/BUGS.md](docs/BUGS.md) and [docs/WINDOWS_PARITY.md](docs/WINDOWS_PARITY.md).
 
-## Light Local Commands
-- Windows PowerShell 5.1 dev laptop (use `;`, never `&&`):
-  - Core unit tests: `python -m pytest -v tests/test_core_engine.py`
-  - Targeted test: `python -m pytest -v tests/test_core_engine.py -k "<pattern>"`
-  - Syntax check: `python -m compileall -q app tests`
-  - Git check: `git status --short; git log -n 10 --oneline`
-- Linux shell:
-  - Core unit tests: `pytest -v tests/test_core_engine.py`
-  - Offscreen GUI test: `QT_QPA_PLATFORM=offscreen pytest -o faulthandler_timeout=15 -v`
+## Light Arch Linux Commands
+- Core unit tests: `pytest -v tests/test_core_engine.py`
+- Targeted test: `pytest -v tests/test_core_engine.py -k "<pattern>"`
+- Offscreen GUI test: `QT_QPA_PLATFORM=offscreen pytest -o faulthandler_timeout=15 -v`
+- Syntax check: `python -m compileall -q app tests`
+- Smoke probe: `python -m app.main --check`
+- Git check: `git status --short && git log -n 10 --oneline`
 
 ## Hard Invariants (Carried Over from Windows Edition)
 - **PyMuPDF cleanup**: Always wrap `pymupdf.open(...)` in `try ... finally: doc.close()`.
@@ -53,7 +51,7 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 - **Safe color fallback**: Guard invalid hex color strings and fall back to black (`#000000`).
 - **Preserve literal `?` in text healing**: `_BAD_STRICT` in `ligatures.py` excludes `?` so URLs and prose questions are never corrupted.
 - **Single-page invariant**: Never allow deleting the last remaining page in organizer or sidebar.
-- **Cross-platform paths & fonts**: Never import `winreg` unconditionally and never hardcode `C:\Windows\Fonts`. Use `fontconfig` (`fc-list`) + Linux font directories + open-source font fallbacks.
+- **Linux-native paths & fonts**: Use `fontconfig` (`fc-list`) + Linux font directories + open-source font fallbacks (`ttf-liberation`, `ttf-dejavu`, `noto-fonts`, `ttf-carlito`, `ttf-caladea`). Never import OS-specific Windows modules or hardcode non-Linux font paths.
 - **Mocking `QMenu.exec` in PySide6 tests**: Subclass `QMenu` with `def exec(self, *a, **kw): ...` instead of `monkeypatch.setattr(QMenu, "exec", ...)`, which silently fails on overloaded C++ signatures.
 - **Tab tooltips & ribbon labels**: When UI modules are ported (M3+), preserve `RibbonHeader.context_groups()` labels and update tab tooltips via `_update_tab_tooltip`.
 

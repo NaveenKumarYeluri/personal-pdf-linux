@@ -7,4 +7,4 @@ Rules:
 - Make small, single-purpose commits backed by unit tests.
 - Never commit personal data, real signatures, or local user paths.
 - Use fictional Indian names in sample data, docs, and tests.
-- Rely on GitHub Actions for full Linux builds and packaging; only run light tests on the laptop.
+- Rely on GitHub Actions (`archlinux:latest`) for full builds, tests, and packaging; keep local checks light.
