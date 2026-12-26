@@ -19,15 +19,14 @@ flowchart LR
 - [x] Upgrade `.github/workflows/build-linux.yml` to build and test inside `archlinux:latest` with `xvfb` and `pacman`.
 
 ## M1 — Foundation, Linux Fonts & Core Document Operations
-**Status:** In Progress
+**Status:** Done
 - [x] `app/core/models.py` — cross-platform dataclasses for text blocks, edits, ink, shapes, markups, notes, stamps, whiteouts, redactions, search hits.
 - [x] `app/core/ligatures.py` — `heal_pdf_text` with `?` safety invariant and non-string guard.
 - [x] `app/core/fonts.py` — Linux `fontconfig` (`fc-list`) discovery, open-source font catalog, Windows-to-Linux alias mapping, MuPDF CSS `@font-face` archive builder, ToUnicode CMap repair.
 - [x] `app/core/signature.py` — adaptive paper background removal and typed signature PNG generator using Linux font lookup.
-- [x] `app/core/document_ops.py` (slice 1) — `PageOp`, `parse_page_ranges`, `split_pdf_by_ranges`, `split_pdf_every_n`, `merge_pdfs`, `organize_pages`, `apply_watermark`, `get_metadata`, `update_metadata`, `encrypt_pdf_aes256`, `write_bytes_atomic`.
+- [x] `app/core/document_ops.py` — full parity (`PageOp`, split, merge, organize with Bates preservation, watermark, Bates OCG, metadata, AES-256 encrypt, flatten forms, export image/text, `write_bytes_atomic`).
+- [x] `app/core/platform_paths.py` — XDG Base Directory helpers (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`).
 - [x] Synthetic unit tests in `tests/test_core_engine.py` using Indian sample names (no real PDFs or signatures).
-- [ ] `app/core/document_ops.py` (slice 2) — `normalize_bates_config`, `format_bates_label`, `apply_bates_to_doc`, `strip_bates_from_doc`, `apply_bates_numbering`, `flatten_forms`, `extract_clean_text`, `export_page_image`.
-- [ ] `app/core/platform_paths.py` — XDG Base Directory helpers (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`).
 
 **Exit criteria:** All M1 core tests pass on GitHub Actions (`archlinux:latest`).
 

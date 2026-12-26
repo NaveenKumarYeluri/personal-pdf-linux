@@ -24,6 +24,7 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 - `app/core/fonts.py` — Linux `fontconfig` (`fc-list`) & directory font discovery, Windows-to-Linux alias mapping (`Calibri -> Carlito/Liberation Sans`, `Cambria -> Caladea/Liberation Serif`, etc.), MuPDF CSS `@font-face` archive builder, `repair_pdf_tounicode_cmaps`.
 - `app/core/signature.py` — adaptive paper background removal & typed signature PNG rendering via Linux-compatible font lookup.
 - `app/core/document_ops.py` — split, merge, organize (`PageOp`), watermark, Bates OCG, metadata, AES-256 encrypt, flatten forms, export image/text, `write_bytes_atomic`.
+- `app/core/platform_paths.py` — Linux XDG Base Directory helpers (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`).
 - `app/core/pdf_engine.py` — *(planned, M2)* `PDFDocumentEngine` preview/export docs, caching, text block extraction/edit/reflow, search, TOC, snapshots.
 - `app/ui/` — *(planned, M3–M5)* PySide6 widgets (`main_window.py`, `page_widget.py`, `ribbon.py`, `sidebar.py`, `floating_bar.py`, `text_editor.py`, `dialogs.py`, `icons.py`, `theme.py`).
 - `tests/test_core_engine.py` — unit tests for `models`, `ligatures`, `fonts`, `signature`, `document_ops` using **programmatically generated synthetic fixtures with Indian names**.

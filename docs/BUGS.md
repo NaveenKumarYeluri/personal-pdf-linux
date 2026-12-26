@@ -34,13 +34,14 @@ These fixes from `personal-pdf-windows` (up to `488fa0a`) are **already built in
 | Ported | `ee7e32b` (**BUG-016**) | Normalize `None` metadata values to empty strings in `update_metadata` | `app/core/document_ops.py` |
 | Ported | `0820553` (**BUG-035**) | Guard non-string password in `encrypt_pdf_aes256` | `app/core/document_ops.py` |
 | Ported | `bd76f6b` (**BUG-017**) | Use unique temp file and clean up on failure in `write_bytes_atomic` | `app/core/document_ops.py` |
+| Ported | `bd7fa83` (**BUG-034**) | Guard non-string `fmt_str` and `prefix` in `format_bates_label` | `app/core/document_ops.py` |
+| Ported | `c69f24f` (**BUG-024**), `d38a217` | Guard `bool`, `None`, and non-finite fields in `normalize_bates_config` | `app/core/document_ops.py` |
+| Ported | `b5d9934` (**BUG-036**), `863fff9` (**BUG-014**), `fc5370d` (**BUG-004**) | Strictly validate `page_idx`, `dpi`, and `fmt` in `export_page_image` | `app/core/document_ops.py` |
 
-## Upstream Bugs Queued for M1 Slice 2 / M2–M4
+## Upstream Bugs Queued for M2–M4
 
 | Upstream Ref | Summary | Target Milestone |
 | --- | --- | --- |
-| `bd7fa83` (**BUG-034**), `c69f24f` (**BUG-024**), `d38a217` | Bates config & format string guards | M1 (slice 2) |
-| `b5d9934` (**BUG-036**), `863fff9` (**BUG-014**), `fc5370d` (**BUG-004**) | `export_page_image` validation | M1 (slice 2) |
 | `b11cc4b`, `80f19f2` | `PDFDocumentEngine` empty-dict prune & TOC clamping | M2 |
 | `3b11134`, `83744ec`, `8bbcf5c` (**BUG-027**), `c32ee93` (**BUG-040**), `73be7d4` (**BUG-041**) | Canvas, icons, and ribbon color/angle guards | M3 |
 | `7ed29e4` (**BUG-042**), `8c1e46a`, `e650b26`, `2070639` (**BUG-010**), `6d3a17d` (**BUG-013**), `d8cd99e` (**BUG-011**) | Sidebar, tab context menu, link warnings | M3 |

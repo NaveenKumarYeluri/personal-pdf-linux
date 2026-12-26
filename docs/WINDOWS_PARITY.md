@@ -23,9 +23,9 @@ This file is the single source of truth linking every Windows module and feature
 | `app/core/ligatures.py` | `app/core/ligatures.py` | **Ported** | Includes `BUG-038` non-string guard and `?`-preserving `_BAD_STRICT`. |
 | `app/core/fonts.py` | `app/core/fonts.py` | **Ported (Linux-native)** | Replaces `winreg` + Windows font dir with `fc-list` (`fontconfig`) + Linux font dirs + open-source catalog & alias mapping. Exports `get_font_archive()`. |
 | `app/core/signature.py` | `app/core/signature.py` | **Ported (Linux-native)** | Adaptive ink extraction + Linux fontconfig/fallback lookup for script/serif/classic typed signatures. |
-| `app/core/document_ops.py` | `app/core/document_ops.py` | **Partial (Slice 1)** | Split, merge, organize, watermark, metadata, AES-256 encrypt, atomic write done. Remaining: Bates OCG, flatten forms, extract clean text, export page image (**LNX-001**). |
+| `app/core/document_ops.py` | `app/core/document_ops.py` | **Ported** | Full core parity: split, merge, organize (with Bates preservation), watermark, Bates OCG, metadata, AES-256 encrypt, flatten forms, export image/text, atomic write. |
 | `app/core/pdf_engine.py` | `app/core/pdf_engine.py` | **Planned (M2)** | Vector text editing, reflow, Word-Flow, search, snapshots, TOC, burn-in. |
-| *(Linux new)* | `app/core/platform_paths.py` | **Planned (M1)** | XDG Base Directory paths (`~/.config`, `~/.local/share`, `~/.cache`). |
+| *(Linux new)* | `app/core/platform_paths.py` | **Ported (Linux-native)** | XDG Base Directory paths (`~/.config`, `~/.local/share`, `~/.cache`). |
 
 ## UI Modules
 
@@ -50,7 +50,7 @@ This file is the single source of truth linking every Windows module and feature
 | Document Merge | Multi-PDF merge, outline clamp, Reverse Order, Clear All, sizes/tooltips (**FEAT-014**, **FEAT-015**, **FEAT-017**, **FEAT-027**) | M1 (core), M4 (UI) | Core Ported |
 | Page Organizer | Reorder, rotate, insert blank, delete (min 1 page), Invert Selection (`Ctrl+I`), Reset Rot. count (**FEAT-012**, **FEAT-013**, **FEAT-016**, **FEAT-039**) | M1 (core), M4 (UI) | Core Ported |
 | Watermark & Stamp | Rotated text watermark, image/text stamps, live spec summaries, Reset Defaults (**FEAT-019**, **FEAT-020**, **FEAT-021**, **FEAT-028**, **FEAT-030**, **FEAT-033**) | M1 (watermark core), M4 (UI) | Core Partial |
-| Bates Numbering | OCG Bates layers, format validation, range preview, Reset Defaults (**FEAT-025**, **FEAT-029**, **FEAT-031**) | M1 (slice 2), M4 (UI) | Planned |
+| Bates Numbering | OCG Bates layers, format validation, range preview, Reset Defaults (**FEAT-025**, **FEAT-029**, **FEAT-031**) | M1 (core), M4 (UI) | Core Ported |
 | Metadata & Security | Read/write metadata, modified count, Clear/Reset (**FEAT-022**, **FEAT-026**, **FEAT-032**), AES-256 protect + password strength (**FEAT-024**) | M1 (core), M4 (UI) | Core Ported |
 | Signatures | Adaptive paper background removal, typed signature PNG, saved signature management (`QSettings`) | M1 (core), M4 (UI) | Core Ported |
 | Ligature Healing | CMap repair (`\u019f`, `\ufb00-\ufb06`, `\u014c`), preserve `?`, healed-char status | M1 (core), M3 (UI) | Core Ported |
@@ -58,7 +58,7 @@ This file is the single source of truth linking every Windows module and feature
 | Annotations & Redaction | Pen, highlighter, shapes, markup, sticky notes, whiteout, true MuPDF redaction | M2 (engine), M3 (UI) | Models Ported |
 | Search & Find/Replace | Full-text search, regex find/replace, Swap & Clear buttons (**FEAT-005**, **FEAT-034**, **FEAT-036**) | M2 (engine), M4 (UI) | Planned |
 | Tabs, Sidebar & UX | Tab context menu, reopen closed tab (`Ctrl+Shift+T`), reload from disk, count badges, live filters & match tooltips (**FEAT-001**..**FEAT-011**, **FEAT-037**) | M3 | Planned |
-| Printing & Export | Print preview/CUPS (`PdfPrintDialog`), duplicate-page notice (**FEAT-008**), PNG/text export, form flattening | M1 (slice 2), M4 (UI) | Planned |
+| Printing & Export | Print preview/CUPS (`PdfPrintDialog`), duplicate-page notice (**FEAT-008**), PNG/text export, form flattening | M1 (core), M4 (UI) | Core Ported |
 | Pending Windows Features | **FEAT-040** (shared ribbon color helper), **FEAT-041** (organizer Extract Selected count) | M3–M4 | Planned |
 
 ## Packaging Comparison
