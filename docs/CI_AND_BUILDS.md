@@ -4,6 +4,10 @@
 - **Full application builds, tests, and packaging run in Arch Linux (`archlinux:latest`) via GitHub Actions** ([.github/workflows/build-linux.yml](../.github/workflows/build-linux.yml)).
   - Do **not** run heavy packaging (`pyinstaller`, `appimagetool`, `makepkg`) locally.
   - This guarantees reproducible Arch Linux builds matching [PKGBUILD](../PKGBUILD).
+- **Always use the latest versions when building (no deprecated runtimes):**
+  - Pin GitHub Actions to their **latest major versions running on Node.js 24+** (e.g., `actions/checkout@v7`, `actions/upload-artifact@v7`) — avoid deprecated Node 20 actions such as `actions/checkout@v4`.
+  - Keep the build container on `archlinux:latest` and upgrade packages with `pacman -Syu --noconfirm --needed` so Python, Qt6 (`pyside6`), PyMuPDF, Pillow, NumPy, and packaging tools stay current.
+  - Periodically check and bump any newly added Actions, PyInstaller/AppImage tooling, and `requirements.txt` floors whenever upstream releases land.
 - **Light checks allowed locally on Arch Linux:**
   - `python -m compileall -q app tests`
   - `pytest -v tests/test_core_engine.py` (or targeted `-k` filters)

@@ -13,7 +13,7 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
    - Windows-to-Linux parity matrix: [docs/WINDOWS_PARITY.md](docs/WINDOWS_PARITY.md)
    - Architecture & OS adaptation layer: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
    - Commit rules, privacy, Indian naming: [docs/GIT_AND_PRIVACY.md](docs/GIT_AND_PRIVACY.md)
-   - GitHub Actions builds vs laptop checks: [docs/CI_AND_BUILDS.md](docs/CI_AND_BUILDS.md)
+   - GitHub Actions builds vs local checks: [docs/CI_AND_BUILDS.md](docs/CI_AND_BUILDS.md)
 4. Open **only** the target source file and line range needed; do not re-audit the whole repository.
 
 ## Module Map
@@ -37,6 +37,7 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 4. **GitHub Actions Arch Linux builds only**: Do **not** run heavy packaging (`pyinstaller`, `appimagetool`, `makepkg`) locally. Use GitHub Actions ([.github/workflows/build-linux.yml](.github/workflows/build-linux.yml), running in `archlinux:latest`) for full builds/artifacts. Only run **light** checks locally (`pytest` on core/targeted tests, `python -m compileall`, `git status`).
 5. **Local commits unless asked to push**: Make commits locally; push to remote only when the user explicitly requests it.
 6. **Sync with Windows reference**: When porting a feature or fix from `personal-pdf-windows`, cite the Windows commit hash or ID (`BUG-xxx` / `FEAT-xxx`) in [docs/BUGS.md](docs/BUGS.md) and [docs/WINDOWS_PARITY.md](docs/WINDOWS_PARITY.md).
+7. **Always use latest software & action versions**: Keep builds on the latest stable runtimes, packages, and GitHub Actions (e.g., `archlinux:latest`, `pacman -Syu`, and Node 24+ actions such as `actions/checkout@v7` and `actions/upload-artifact@v7` — never deprecated Node 20 actions like `actions/checkout@v4`).
 
 ## Light Arch Linux Commands
 - Core unit tests: `pytest -v tests/test_core_engine.py`
