@@ -11,13 +11,20 @@ import pytest
 from PIL import Image, ImageDraw
 
 from app.core.document_ops import (
+    BATES_OCG_NAME,
     PageOp,
     _clean_pdf_stem,
     _hex_to_rgb01,
+    apply_bates_numbering,
     apply_watermark,
     encrypt_pdf_aes256,
+    export_page_image,
+    extract_clean_text,
+    flatten_form_fields,
+    format_bates_label,
     get_metadata,
     merge_pdfs,
+    normalize_bates_config,
     organize_pages,
     parse_page_ranges,
     split_pdf_by_ranges,
@@ -28,6 +35,16 @@ from app.core.document_ops import (
 from app.core.fonts import available_ui_fonts, resolve_mupdf_font, resolve_pdf_font_name
 from app.core.ligatures import heal_pdf_text
 from app.core.models import StickyNote
+from app.core.platform_paths import (
+    config_file_path,
+    ensure_app_dir,
+    recent_files_path,
+    signatures_dir,
+    thumbnails_cache_dir,
+    xdg_cache_dir,
+    xdg_config_dir,
+    xdg_data_dir,
+)
 from app.core.signature import extract_signature_ink_bytes, render_typed_signature_png
 
 
@@ -224,3 +241,136 @@ def test_sticky_note_model_position():
     assert note.pos == (12.0, 24.0)
     note.pos = (48.0, 64.0)
     assert note.x == 48.0 and note.y == 64.0
+
+
+def test_bates_numbering_and_organize_preservation():
+    assert normalize_bates_config(None) is None
+    cfg = normalize_bates_config(
+        {
+            "fmt": "",
+            "start_number": True,
+            "font_size": float("nan"),
+            "prefix": "  KVR  ",
+        }
+    )
+    assert cfg is not None
+    assert cfg["start_number"] == 1
+    assert cfg["font_size"] == 10
+    assert cfg["prefix"] == "KVR"
+    assert format_bates_label(None, 2, 5, None) == "Page 2 of 5"  # type: ignore[arg-type]
+    assert format_bates_label("Doc {page}/{total}", 3, 7, "BLR") == "BLR Doc 3/7"
+
+    sample = _make_sample_pdf(page_count=3, author="Divya Joshi", title="Bates Demo")
+    numbered = apply_bates_numbering(
+        sample,
+        fmt="Page {page} of {total}",
+        position="bottom-right",
+        start_number=10,
+        prefix="KVR",
+    )
+    # Re-applying should replace (not double-stack) prior Bates markings
+    renumbered = apply_bates_numbering(
+        numbered,
+        fmt="Sheet {page}/{total}",
+        position="top-center",
+        start_number=1,
+        prefix="IND",
+    )
+    d = pymupdf.open(stream=renumbered, filetype="pdf")
+    try:
+        txt = d[0].get_text()
+        assert "IND Sheet 1/3" in txt
+        assert "KVR Page 10 of 12" not in txt
+        assert any(info.get("name") == BATES_OCG_NAME for info in (d.get_ocgs() or {}).values())
+    finally:
+        d.close()
+
+    reordered = organize_pages(renumbered, [PageOp(2, 0), PageOp(0, 0)])
+    d2 = pymupdf.open(stream=reordered, filetype="pdf")
+    try:
+        assert len(d2) == 2
+        assert "IND Sheet 1/2" in d2[0].get_text()
+        assert "IND Sheet 2/2" in d2[1].get_text()
+    finally:
+        d2.close()
+
+
+def test_flatten_export_image_and_clean_text():
+    sample = _make_sample_pdf(page_count=2, author="Aarav Sharma", title="Form Demo")
+    # PDF without widgets returns untouched with count 0
+    same_bytes, count0 = flatten_form_fields(sample)
+    assert count0 == 0 and same_bytes == sample
+
+    # PDF with a text widget flattens cleanly
+    doc = pymupdf.open(stream=sample, filetype="pdf")
+    try:
+        widget = pymupdf.Widget()
+        widget.field_name = "applicant_name"
+        widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        widget.field_value = "Priya Nair"
+        widget.rect = pymupdf.Rect(50, 200, 260, 230)
+        doc[0].add_widget(widget)
+        with_form = doc.tobytes(deflate=True, garbage=3)
+    finally:
+        doc.close()
+
+    flat_bytes, widget_count = flatten_form_fields(with_form)
+    assert widget_count == 1
+    dflat = pymupdf.open(stream=flat_bytes, filetype="pdf")
+    try:
+        assert sum(1 for p in dflat for _ in p.widgets()) == 0
+    finally:
+        dflat.close()
+
+    # export_page_image validation guards (BUG-004, BUG-014, BUG-036)
+    for bad_idx in (True, "0", 1.5):
+        with pytest.raises(ValueError):
+            export_page_image(sample, bad_idx)  # type: ignore[arg-type]
+    for bad_dpi in (True, 0, -72, 150.0):
+        with pytest.raises(ValueError):
+            export_page_image(sample, 0, dpi=bad_dpi)  # type: ignore[arg-type]
+    for bad_fmt in ("bmp", "", None):
+        with pytest.raises(ValueError):
+            export_page_image(sample, 0, fmt=bad_fmt)  # type: ignore[arg-type]
+
+    png_bytes = export_page_image(sample, 0, dpi=72, fmt="png")
+    im_png = Image.open(io.BytesIO(png_bytes))
+    assert im_png.format == "PNG" and im_png.width > 500
+    jpg_bytes = export_page_image(sample, 1, dpi=72, fmt="jpg")
+    im_jpg = Image.open(io.BytesIO(jpg_bytes))
+    assert im_jpg.format == "JPEG" and im_jpg.width > 500
+
+    extracted = extract_clean_text(sample)
+    assert "--- Page 1 ---" in extracted
+    assert "--- Page 2 ---" in extracted
+    assert "Aarav Sharma" in extracted
+
+
+def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    cfg_root = (tmp_path / "xdg_cfg").resolve()
+    data_root = (tmp_path / "xdg_data").resolve()
+    cache_root = (tmp_path / "xdg_cache").resolve()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg_root))
+    monkeypatch.setenv("XDG_DATA_HOME", str(data_root))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache_root))
+
+    assert xdg_config_dir() == cfg_root / "personal-pdf-suite"
+    assert xdg_data_dir() == data_root / "personal-pdf-suite"
+    assert xdg_cache_dir() == cache_root / "personal-pdf-suite"
+    assert config_file_path("../settings.json") == cfg_root / "personal-pdf-suite" / "settings.json"
+    assert recent_files_path() == data_root / "personal-pdf-suite" / "recent_files.json"
+    assert signatures_dir() == data_root / "personal-pdf-suite" / "signatures"
+    assert thumbnails_cache_dir() == cache_root / "personal-pdf-suite" / "thumbnails"
+
+    created = ensure_app_dir(signatures_dir())
+    assert created.is_dir()
+
+    with pytest.raises(ValueError):
+        config_file_path("   ")
+
+    # Relative XDG paths must be ignored per XDG spec
+    monkeypatch.setenv("XDG_CONFIG_HOME", "relative/path")
+    assert xdg_config_dir() == Path.home() / ".config" / "personal-pdf-suite"
+    monkeypatch.setenv("XDG_DATA_HOME", "")
+    assert xdg_data_dir() == Path.home() / ".local" / "share" / "personal-pdf-suite"
