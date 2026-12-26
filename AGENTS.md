@@ -1,0 +1,64 @@
+# AGENTS.md — Personal PDF Suite (Linux Edition)
+
+Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6) + PyMuPDF (MuPDF)**, targeting **Arch Linux** and major desktop Linux distributions (Wayland & X11).
+
+**Upstream Reference (Windows Edition):** https://github.com/NaveenKumarYeluri/personal-pdf-windows (baseline audited commit: `488fa0a`).
+
+## Low-Token Onboarding (Read Order)
+1. Read this file first.
+2. Read [BACKLOG.md](BACKLOG.md) to pick the next small task.
+3. Check the relevant specialist doc only when needed:
+   - Milestones & phase exit criteria: [docs/MILESTONES.md](docs/MILESTONES.md)
+   - Bugs & upstream Windows bug ports: [docs/BUGS.md](docs/BUGS.md)
+   - Windows-to-Linux parity matrix: [docs/WINDOWS_PARITY.md](docs/WINDOWS_PARITY.md)
+   - Architecture & OS adaptation layer: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+   - Commit rules, privacy, Indian naming: [docs/GIT_AND_PRIVACY.md](docs/GIT_AND_PRIVACY.md)
+   - GitHub Actions builds vs laptop checks: [docs/CI_AND_BUILDS.md](docs/CI_AND_BUILDS.md)
+4. Open **only** the target source file and line range needed; do not re-audit the whole repository.
+
+## Module Map
+- `app/__init__.py` — package metadata (`Personal PDF Suite — Linux Edition`).
+- `app/main.py` — Qt6 entry point (`MainWindow` launch when UI is ported, `--version` / headless probe today).
+- `app/core/models.py` — dataclasses (`RectTuple`, `TextBlock`, `TextEditOp`, `InkStroke`, `ShapeItem`, `TextMarkup`, `StickyNote`, `FloatingTextBox`, `StampItem`, `WhiteoutBox`, `RedactionBox`, `SearchHit`).
+- `app/core/ligatures.py` — `heal_pdf_text` (broken ToUnicode CMap & ligature repair; preserves literal `?`).
+- `app/core/fonts.py` — Linux `fontconfig` (`fc-list`) & directory font discovery, Windows-to-Linux alias mapping (`Calibri -> Carlito/Liberation Sans`, `Cambria -> Caladea/Liberation Serif`, etc.), MuPDF CSS `@font-face` archive builder, `repair_pdf_tounicode_cmaps`.
+- `app/core/signature.py` — adaptive paper background removal & typed signature PNG rendering via Linux-compatible font lookup.
+- `app/core/document_ops.py` — split, merge, organize (`PageOp`), watermark, Bates OCG, metadata, AES-256 encrypt, flatten forms, export image/text, `write_bytes_atomic`.
+- `app/core/pdf_engine.py` — *(planned, M2)* `PDFDocumentEngine` preview/export docs, caching, text block extraction/edit/reflow, search, TOC, snapshots.
+- `app/ui/` — *(planned, M3–M5)* PySide6 widgets (`main_window.py`, `page_widget.py`, `ribbon.py`, `sidebar.py`, `floating_bar.py`, `text_editor.py`, `dialogs.py`, `icons.py`, `theme.py`).
+- `tests/test_core_engine.py` — unit tests for `models`, `ligatures`, `fonts`, `signature`, `document_ops` using **programmatically generated synthetic fixtures with Indian names**.
+
+## Non-Negotiable Rules
+1. **Small commits always**: One logical fix, feature, doc, or test per commit (`feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, `test(scope): ...`, `chore(scope): ...`). Never bundle unrelated modules into one commit.
+2. **Zero personal data in git**: Never copy `test-docs/`, real PDFs, scanned signatures (e.g., `Sign.jpg`), emails, API keys, or hardcoded personal absolute paths into this repo. Rely on `.gitignore` and generate fixtures in code.
+3. **Indian names everywhere possible**: Use fictional Indian names in docs, sample PDFs, test cases, default placeholders, and commit examples (e.g., *Aarav Sharma*, *Priya Nair*, *Rohan Verma*, *Ananya Iyer*, *Vikram Patel*, *Meera Deshmukh*, *Kabir Reddy*, *Sneha Kulkarni*).
+4. **GitHub Actions builds only**: Do **not** run heavy packaging (`pyinstaller`, `appimagetool`, `makepkg`) on the developer laptop. Use GitHub Actions ([.github/workflows/build-linux.yml](.github/workflows/build-linux.yml)) for full builds/artifacts. Only run **light** checks locally (`pytest` on core/targeted tests, `python -m compileall`, `git status`).
+5. **Local commits unless asked to push**: Make commits locally; push to remote only when the user explicitly requests it.
+6. **Sync with Windows reference**: When porting a feature or fix from `personal-pdf-windows`, cite the Windows commit hash or ID (`BUG-xxx` / `FEAT-xxx`) in [docs/BUGS.md](docs/BUGS.md) and [docs/WINDOWS_PARITY.md](docs/WINDOWS_PARITY.md).
+
+## Light Local Commands
+- Windows PowerShell 5.1 dev laptop (use `;`, never `&&`):
+  - Core unit tests: `python -m pytest -v tests/test_core_engine.py`
+  - Targeted test: `python -m pytest -v tests/test_core_engine.py -k "<pattern>"`
+  - Syntax check: `python -m compileall -q app tests`
+  - Git check: `git status --short; git log -n 10 --oneline`
+- Linux shell:
+  - Core unit tests: `pytest -v tests/test_core_engine.py`
+  - Offscreen GUI test: `QT_QPA_PLATFORM=offscreen pytest -o faulthandler_timeout=15 -v`
+
+## Hard Invariants (Carried Over from Windows Edition)
+- **PyMuPDF cleanup**: Always wrap `pymupdf.open(...)` in `try ... finally: doc.close()`.
+- **Strict numeric validation**: Reject `bool`, `None`, and non-finite floats (`math.isfinite`) for page counts, DPI, angles, opacity, Bates config, and thresholds.
+- **Safe document stems**: Always route filenames through `_clean_pdf_stem(name)` (falls back to `"document"` for blank, non-string, or `".pdf"`).
+- **Safe color fallback**: Guard invalid hex color strings and fall back to black (`#000000`).
+- **Preserve literal `?` in text healing**: `_BAD_STRICT` in `ligatures.py` excludes `?` so URLs and prose questions are never corrupted.
+- **Single-page invariant**: Never allow deleting the last remaining page in organizer or sidebar.
+- **Cross-platform paths & fonts**: Never import `winreg` unconditionally and never hardcode `C:\Windows\Fonts`. Use `fontconfig` (`fc-list`) + Linux font directories + open-source font fallbacks.
+- **Mocking `QMenu.exec` in PySide6 tests**: Subclass `QMenu` with `def exec(self, *a, **kw): ...` instead of `monkeypatch.setattr(QMenu, "exec", ...)`, which silently fails on overloaded C++ signatures.
+- **Tab tooltips & ribbon labels**: When UI modules are ported (M3+), preserve `RibbonHeader.context_groups()` labels and update tab tooltips via `_update_tab_tooltip`.
+
+## Mandatory Session End Checklist
+1. Verify light tests pass for every code change committed.
+2. Confirm `git status` is clean and no personal data or build artifacts are staged.
+3. Update [BACKLOG.md](BACKLOG.md), and update [docs/BUGS.md](docs/BUGS.md) / [docs/WINDOWS_PARITY.md](docs/WINDOWS_PARITY.md) / [docs/MILESTONES.md](docs/MILESTONES.md) with exact commit hashes.
+4. Keep `AGENTS.md` concise; update only when module layout, commands, or invariants change.
