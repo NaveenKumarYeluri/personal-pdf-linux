@@ -2867,3 +2867,661 @@ class PDFDocumentEngine:
         self._base_revision += 1
         self.invalidate_cache()
         return total
+
+
+@dataclass
+class WordFlowDocument:
+    """Structured Word-Flow payload retaining block anchors, images, and reading order."""
+
+    initial_html: str
+    blocks: list[TextBlock]
+    image_resources: dict[str, bytes]
+    image_order: list[str]
+    landmark_order: list[tuple[str, object]] | None = None
+
+
+def build_word_flow_document(engine: PDFDocumentEngine) -> WordFlowDocument:
+    """
+    Extract continuous reading-order Word-Flow HTML across all pages while preserving
+    block anchors, embedded diagrams/images, dark code boxes, line breaks, and links.
+    """
+    doc = engine._get_preview_doc()
+    all_blocks: list[TextBlock] = []
+    seen_block_keys: set[tuple[int, str]] = set()
+    image_resources: dict[str, bytes] = {}
+    image_order: list[str] = []
+    landmark_order: list[tuple[str, object]] = []
+    html_fragments: list[str] = []
+
+    for p_idx in range(engine.page_count):
+        if p_idx >= len(doc):
+            break
+        page = doc[p_idx]
+        page_w = float(page.rect.width)
+        page_h = float(page.rect.height)
+        max_img_w = max(120.0, page_w - 88.0)
+        max_img_h = max(140.0, page_h - 108.0)
+
+        page_items: list[tuple[float, float, int, tuple[str, object], str]] = []
+
+        # Collect embedded raster images cleanly in reading order
+        seen_boxes: list[tuple[float, float, float, float]] = []
+        img_counter = 0
+        for info in PDFDocumentEngine._get_page_images_display_info(page):
+            bbox = info.get("bbox")
+            if not bbox or len(bbox) < 4:
+                continue
+            bx0, by0, bx1, by1 = (float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3]))
+            rw = bx1 - bx0
+            rh = by1 - by0
+            if rw < 8.0 or rh < 8.0:
+                continue
+            if any(
+                abs(bx0 - sx0) < 2.0
+                and abs(by0 - sy0) < 2.0
+                and abs(bx1 - sx1) < 2.0
+                and abs(by1 - sy1) < 2.0
+                for sx0, sy0, sx1, sy1 in seen_boxes
+            ):
+                continue
+            seen_boxes.append((bx0, by0, bx1, by1))
+            png_bytes = _extract_image_png_bytes(doc, page, info)
+            if not png_bytes:
+                continue
+            scale = min(1.0, max_img_w / rw, max_img_h / rh)
+            disp_w = max(12, int(round(rw * scale)))
+            disp_h = max(12, int(round(rh * scale)))
+            img_name = f"wf_img_p{p_idx}_{img_counter}.png"
+            img_counter += 1
+            image_resources[img_name] = png_bytes
+            page_items.append(
+                (
+                    round(by0, 1),
+                    round(bx0, 1),
+                    1,
+                    ("img", img_name),
+                    f'<p><img src="{img_name}" width="{disp_w}" height="{disp_h}" /></p>',
+                )
+            )
+
+        for blk in engine.extract_text_blocks(p_idx):
+            bkey = (
+                (blk.base_page_idx, blk.base_block_id)
+                if (blk.base_page_idx >= 0 and blk.base_block_id)
+                else None
+            )
+            if bkey is not None:
+                if bkey in seen_block_keys:
+                    continue
+                seen_block_keys.add(bkey)
+            blk_idx = len(all_blocks)
+            all_blocks.append(blk)
+            anchored = re.sub(
+                r"(<p\b[^>]*>)",
+                rf'\1<a name="wf_blk_{blk_idx}"></a>',
+                blk.html,
+                count=1,
+                flags=re.IGNORECASE,
+            )
+            if anchored == blk.html:
+                anchored = f'<p><a name="wf_blk_{blk_idx}"></a>{blk.html}</p>'
+            page_items.append(
+                (round(float(blk.rect[1]), 1), round(float(blk.rect[0]), 1), 0, ("blk", blk_idx), anchored)
+            )
+
+        page_items.sort(key=lambda it: (it[0], it[1], it[2]))
+        for _y, _x, _k, lm, frag in page_items:
+            if lm[0] == "img":
+                image_order.append(str(lm[1]))
+            landmark_order.append(lm)
+            html_fragments.append(frag)
+
+    return WordFlowDocument(
+        initial_html="".join(html_fragments),
+        blocks=all_blocks,
+        image_resources=image_resources,
+        image_order=image_order,
+        landmark_order=landmark_order,
+    )
+
+
+def _prepare_word_flow_html_and_archive(
+    clean_html: str,
+    page_size: tuple[float, float],
+    image_resources: dict[str, bytes] | None,
+) -> tuple[str, str, pymupdf.Archive | None]:
+    """Prepare Story HTML, image Archive assets, image scaling, and light-ink contrast protection."""
+    import base64
+    from PIL import Image
+
+    base_css, arch = get_font_resources_for_html(clean_html)
+    w, h = page_size
+    max_w = max(80.0, w - 88.0)
+    max_h = max(80.0, h - 96.0)
+
+    resolved_imgs: dict[str, bytes] = dict(image_resources or {})
+    data_counter = 0
+
+    def _rewrite_img_tag(m: re.Match[str]) -> str:
+        nonlocal data_counter  # noqa: PLR1704
+        attrs = m.group(1)
+        src_m = re.search(r"""src\s*=\s*(["'])([^"']+)\1""", attrs, re.IGNORECASE)
+        if not src_m:
+            return m.group(0)
+        src_val = src_m.group(2)
+        if src_val.startswith("data:image/"):
+            dm = re.match(r"data:image/([a-zA-Z0-9+.-]+);base64,(.+)", src_val, re.DOTALL | re.IGNORECASE)
+            if dm:
+                ext = dm.group(1).lower().replace("jpeg", "jpg").split("+")[0]
+                key = f"_wf_data_{data_counter}.{ext}"
+                data_counter += 1
+                try:
+                    resolved_imgs[key] = base64.b64decode(re.sub(r"\s+", "", dm.group(2)))
+                    attrs = attrs[: src_m.start(2)] + key + attrs[src_m.end(2) :]
+                    src_val = key
+                except Exception:
+                    pass
+
+        raw_img = resolved_imgs.get(src_val)
+        wm = re.search(r"""\bwidth\s*=\s*(["']?)(\d+(?:\.\d+)?)\1""", attrs, re.IGNORECASE)
+        hm = re.search(r"""\bheight\s*=\s*(["']?)(\d+(?:\.\d+)?)\1""", attrs, re.IGNORECASE)
+        cur_w = float(wm.group(2)) if wm else None
+        cur_h = float(hm.group(2)) if hm else None
+        if raw_img and (cur_w is None or cur_h is None):
+            try:
+                with Image.open(io.BytesIO(raw_img)) as im:
+                    iw, ih = im.size
+                if cur_w is None and cur_h is None:
+                    cur_w, cur_h = iw * 0.75, ih * 0.75
+                elif cur_w is None:
+                    cur_h_val = max(1.0, cur_h or 1.0)
+                    cur_w = cur_h_val * (iw / max(1, ih))
+                elif cur_h is None:
+                    cur_h = max(1.0, cur_w) * (ih / max(1, iw))
+            except Exception:
+                pass
+        if cur_w and cur_h:
+            scale = min(1.0, max_w / cur_w, max_h / cur_h)
+            nw = max(8, int(round(cur_w * scale)))
+            nh = max(8, int(round(cur_h * scale)))
+            attrs = re.sub(
+                r"""\s*\b(?:width|height)\s*=\s*(["']?)\d+(?:\.\d+)?\1""",
+                "",
+                attrs,
+                flags=re.IGNORECASE,
+            )
+            attrs = f"{attrs.rstrip()} width=\"{nw}\" height=\"{nh}\""
+        return f"<img{attrs}>"
+
+    out_html = re.sub(r"<img\b([^>]*)>", _rewrite_img_tag, clean_html, flags=re.IGNORECASE)
+
+    if resolved_imgs:
+        used_srcs = {
+            m.group(1) for m in re.finditer(r"""<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", out_html, re.IGNORECASE)
+        }
+        to_embed = {k: v for k, v in resolved_imgs.items() if k in used_srcs}
+        if to_embed:
+            if arch is None:
+                arch = pymupdf.Archive()
+            for img_name, img_bytes in to_embed.items():
+                arch.add(img_bytes, img_name)
+
+    def _protect_block(pm: re.Match[str]) -> str:
+        tag, p_attrs, inner = pm.group(1), pm.group(2), pm.group(3)
+        bg_m = re.search(r"background-color\s*:\s*(#[0-9a-fA-F]{6})", p_attrs, re.IGNORECASE)
+        if bg_m and PDFDocumentEngine._hex_luminance(bg_m.group(1)) < 0.55:
+            if "padding" not in p_attrs.lower():
+                if 'style="' in p_attrs.lower():
+                    p_attrs = re.sub(r'(style\s*=\s*")', r"\1padding:6pt 8pt; ", p_attrs, count=1, flags=re.IGNORECASE)
+                else:
+                    p_attrs = f'{p_attrs} style="padding:6pt 8pt;"'
+            return f"<{tag}{p_attrs}>{inner}</{tag}>"
+
+        def _darken_span_color(cm: re.Match[str]) -> str:
+            hx = cm.group(2)
+            return f"{cm.group(1)}#1e293b" if PDFDocumentEngine._hex_luminance(hx) > 0.82 else cm.group(0)
+
+        # Only darken very light text on white background when not wrapped in its own dark background
+        def _clean_span(sm: re.Match[str]) -> str:
+            st = sm.group(0)
+            s_bg = re.search(r"background-color\s*:\s*(#[0-9a-fA-F]{6})", st, re.IGNORECASE)
+            if s_bg and PDFDocumentEngine._hex_luminance(s_bg.group(1)) < 0.55:
+                return st
+            return re.sub(
+                r"(?<![a-z-])(color\s*:\s*)(#[0-9a-fA-F]{6})",
+                _darken_span_color,
+                st,
+                flags=re.IGNORECASE,
+            )
+
+        fixed_inner = re.sub(r"<span\b[^>]*>", _clean_span, inner, flags=re.IGNORECASE)
+        return f"<{tag}{p_attrs}>{fixed_inner}</{tag}>"
+
+    out_html = re.sub(r"<(p|li)\b([^>]*)>(.*?)</\1>", _protect_block, out_html, flags=re.DOTALL | re.IGNORECASE)
+    css = (
+        base_css
+        + "\nbody { margin: 0; }\np { margin-bottom: 6pt; }\n"
+        + "ul, ol { margin: 2pt 0 4pt 14pt; padding-left: 10pt; }\nli { margin-bottom: 2pt; }\n"
+        + "a { text-decoration: underline; }"
+    )
+    return out_html, css, arch
+
+
+def _parse_qt_body_chunks(qt_html: str) -> list[dict]:
+    """Parse top-level blocks inside <body> of QTextEdit HTML into structured chunk dicts."""
+    void_tags = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+
+    class _Parser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=False)
+            self.in_body = False
+            self.depth = 0
+            self.cur_buf: list[str] = []
+            self.cur_anchors: list[int] = []
+            self.cur_imgs: list[str] = []
+            self.cur_text: list[str] = []
+            self.chunks: list[dict] = []
+
+        @staticmethod
+        def _fmt_attrs(attrs: list[tuple[str, str | None]]) -> str:
+            parts: list[str] = []
+            styles: list[str] = []
+            for k, v in attrs:
+                if k.lower() == "style" and v is not None:
+                    s_clean = v.strip().rstrip(";")
+                    if s_clean:
+                        styles.append(s_clean)
+                elif v is None:
+                    parts.append(k)
+                else:
+                    parts.append(f'{k}="{html_lib.escape(v, quote=True)}"')
+            if styles:
+                parts.append(f'style="{html_lib.escape("; ".join(styles) + ";", quote=True)}"')
+            return (" " + " ".join(parts)) if parts else ""
+
+        def _flush(self) -> None:
+            raw_html = "".join(self.cur_buf).strip()
+            if raw_html:
+                anchor_free = re.sub(
+                    r'<a\b[^>]*name=["\']wf_blk_\d+["\'][^>]*>\s*</a>',
+                    "",
+                    raw_html,
+                    flags=re.IGNORECASE,
+                )
+                self.chunks.append(
+                    {
+                        "raw_html": raw_html,
+                        "anchor_free_html": anchor_free,
+                        "anchors": list(self.cur_anchors),
+                        "img_srcs": list(self.cur_imgs),
+                        "plain_text": "".join(self.cur_text).strip(),
+                    }
+                )
+            self.cur_buf.clear()
+            self.cur_anchors.clear()
+            self.cur_imgs.clear()
+            self.cur_text.clear()
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            tl = tag.lower()
+            if tl == "body":
+                self.in_body = True
+                return
+            if not self.in_body:
+                return
+            attr_dict = {k.lower(): (v or "") for k, v in attrs}
+            if tl == "a":
+                am = re.fullmatch(r"wf_blk_(\d+)", attr_dict.get("name", ""))
+                if am:
+                    self.cur_anchors.append(int(am.group(1)))
+            elif tl == "img":
+                src = attr_dict.get("src", "")
+                if src:
+                    self.cur_imgs.append(src)
+            elif tl == "br":
+                self.cur_text.append("\n")
+
+            if self.depth == 0:
+                if tl in void_tags:
+                    self.cur_buf.append(f"<{tag}{self._fmt_attrs(attrs)} />")
+                    self._flush()
+                    return
+                self.depth = 1
+                self.cur_buf.append(f"<{tag}{self._fmt_attrs(attrs)}>")
+                return
+
+            self.cur_buf.append(f"<{tag}{self._fmt_attrs(attrs)}>")
+            if tl not in void_tags:
+                self.depth += 1
+
+        def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if not self.in_body:
+                return
+            tl = tag.lower()
+            attr_dict = {k.lower(): (v or "") for k, v in attrs}
+            if tl == "img":
+                src = attr_dict.get("src", "")
+                if src:
+                    self.cur_imgs.append(src)
+            elif tl == "br":
+                self.cur_text.append("\n")
+            frag = f"<{tag}{self._fmt_attrs(attrs)} />"
+            if self.depth == 0:
+                self.cur_buf.append(frag)
+                self._flush()
+            else:
+                self.cur_buf.append(frag)
+
+        def handle_endtag(self, tag: str) -> None:
+            tl = tag.lower()
+            if tl == "body":
+                if self.cur_buf:
+                    self._flush()
+                self.in_body = False
+                return
+            if not self.in_body or tl in void_tags:
+                return
+            if self.depth > 0:
+                self.cur_buf.append(f"</{tag}>")
+                self.depth -= 1
+                if self.depth == 0:
+                    self._flush()
+
+        def handle_data(self, data: str) -> None:
+            if not self.in_body:
+                return
+            if self.depth > 0:
+                self.cur_buf.append(data)
+                self.cur_text.append(data)
+
+        def handle_entityref(self, name: str) -> None:
+            if not self.in_body or self.depth == 0:
+                return
+            self.cur_buf.append(f"&{name};")
+            self.cur_text.append(html_lib.unescape(f"&{name};"))
+
+        def handle_charref(self, name: str) -> None:
+            if not self.in_body or self.depth == 0:
+                return
+            self.cur_buf.append(f"&#{name};")
+            self.cur_text.append(html_lib.unescape(f"&#{name};"))
+
+    body_in = qt_html if "<body" in qt_html.lower() else f"<body>{qt_html}</body>"
+    parser = _Parser()
+    parser.feed(body_in)
+    parser.close()
+    return parser.chunks
+
+
+def plan_word_flow_edits(
+    baseline_qt_html: str,
+    final_qt_html: str,
+    wf_doc: WordFlowDocument,
+    existing_edits: dict[int, dict[str, TextEditOp]] | None = None,
+) -> list[tuple[TextEditOp, TextEditOp | None]] | None:
+    """
+    Map diffed Word-Flow edits back to non-destructive in-place TextEditOps.
+
+    Returns a list of (new_op, prev_op) changes when images/reading order stayed
+    structurally compatible, or None when full Story rebuild is required.
+    """
+    blocks = wf_doc.blocks
+    if not blocks:
+        return None
+
+    base_chunks = _parse_qt_body_chunks(baseline_qt_html)
+    final_chunks = _parse_qt_body_chunks(final_qt_html)
+    if not final_chunks:
+        return None
+
+    final_imgs = [src for ch in final_chunks for src in ch["img_srcs"]]
+    if final_imgs != wf_doc.image_order:
+        return None
+
+    # Disallow image+text merged inside the same paragraph chunk or unexpected non-wf images
+    for ch in final_chunks:
+        if ch["img_srcs"] and (len(ch["img_srcs"]) > 1 or ch["plain_text"]):
+            return None
+
+    # Record baseline HTML for every block index 0..len(blocks)-1
+    base_by_blk: dict[int, dict] = {}
+    for ch in base_chunks:
+        if len(ch["anchors"]) == 1:
+            base_by_blk[ch["anchors"][0]] = ch
+
+    landmarks = wf_doc.landmark_order or [("blk", i) for i in range(len(blocks))]
+    lm_pos_map = {lm: pos for pos, lm in enumerate(landmarks)}
+
+    # Identify kept chunk->landmark pins cleanly in document order
+    pinned: list[tuple[int, int]] = []  # (chunk_idx, lm_pos)
+    merged_clears: set[int] = set()
+    img_cursor = 0
+    prev_lm_pos = -1
+
+    for c_idx, ch in enumerate(final_chunks):
+        if ch["img_srcs"]:
+            img_lm = ("img", ch["img_srcs"][0])
+            pos = lm_pos_map.get(img_lm, -1)
+            if pos <= prev_lm_pos:
+                return None
+            pinned.append((c_idx, pos))
+            prev_lm_pos = pos
+            img_cursor += 1
+        elif ch["anchors"]:
+            anchors = ch["anchors"]
+            # Anchors within one chunk must be strictly increasing and belong between the same image barriers
+            if any(anchors[j] <= anchors[j - 1] for j in range(1, len(anchors))):
+                return None
+            first_lm = ("blk", anchors[0])
+            pos0 = lm_pos_map.get(first_lm, -1)
+            if pos0 <= prev_lm_pos:
+                return None
+            for extra_b in anchors[1:]:
+                p_extra = lm_pos_map.get(("blk", extra_b), -1)
+                if p_extra <= pos0:
+                    return None
+                # Ensure no image landmark lies between merged anchors
+                if any(landmarks[m][0] == "img" for m in range(pos0 + 1, p_extra)):
+                    return None
+                merged_clears.add(extra_b)
+            pinned.append((c_idx, pos0))
+            prev_lm_pos = lm_pos_map[("blk", anchors[-1])]
+
+    if img_cursor != len(wf_doc.image_order):
+        return None
+
+    # Map chunks to block indices across gaps between pinned landmarks
+    assigned_chunks: dict[int, list[dict]] = {}
+    cleared_blks: set[int] = set(merged_clears)
+
+    if not pinned:
+        # Only unambiguous if there is a single text block in the whole document
+        blk_indices = [int(lm[1]) for lm in landmarks if lm[0] == "blk"]
+        if len(blk_indices) == 1:
+            assigned_chunks[blk_indices[0]] = final_chunks
+        else:
+            return None
+    else:
+        # Handle preamble chunks before the first pinned landmark
+        first_c, first_pos = pinned[0]
+        pre_blks = [int(landmarks[p][1]) for p in range(0, first_pos) if landmarks[p][0] == "blk"]
+        pre_chunks = final_chunks[0:first_c]
+        if pre_blks:
+            if len(pre_blks) == 1 and pre_chunks:
+                assigned_chunks[pre_blks[0]] = pre_chunks
+            elif not pre_chunks:
+                cleared_blks.update(pre_blks)
+            elif len(pre_chunks) == len(pre_blks):
+                for b_id, ch in zip(pre_blks, pre_chunks):
+                    assigned_chunks[b_id] = [ch]
+            else:
+                return None
+        elif pre_chunks:
+            # User typed new paragraph above anchored Block 0; attach onto Block 0 if Block 0 is a blk
+            if landmarks[first_pos][0] == "blk":
+                first_b = int(landmarks[first_pos][1])
+                assigned_chunks.setdefault(first_b, []).extend(pre_chunks)
+            else:
+                return None
+
+        for p_idx, (c_idx, lm_pos) in enumerate(pinned):
+            kind, lm_val = landmarks[lm_pos]
+            next_c = pinned[p_idx + 1][0] if p_idx + 1 < len(pinned) else len(final_chunks)
+            next_pos = pinned[p_idx + 1][1] if p_idx + 1 < len(pinned) else len(landmarks)
+
+            # Adjust start of unowned block gap past merged anchors belonging to c_idx
+            start_gap_pos = lm_pos + 1
+            if kind == "blk" and len(final_chunks[c_idx]["anchors"]) > 1:
+                last_a = final_chunks[c_idx]["anchors"][-1]
+                start_gap_pos = lm_pos_map[("blk", last_a)] + 1
+
+            gap_blks = [int(landmarks[p][1]) for p in range(start_gap_pos, next_pos) if landmarks[p][0] == "blk"]
+            trailing_chunks = final_chunks[c_idx + 1 : next_c]
+
+            if kind == "blk":
+                cur_b = int(lm_val)
+                cur_chunks = assigned_chunks.setdefault(cur_b, [])
+                cur_chunks.append(final_chunks[c_idx])
+                if not gap_blks:
+                    cur_chunks.extend(trailing_chunks)
+                else:
+                    # Gap blocks lost their anchors (e.g. full-block overwrite or deletion between pinned items)
+                    cur_unchanged = (
+                        len(cur_chunks) == 1
+                        and cur_b in base_by_blk
+                        and cur_chunks[0]["anchor_free_html"] == base_by_blk[cur_b]["anchor_free_html"]
+                    )
+                    if len(gap_blks) == 1 and cur_unchanged:
+                        if trailing_chunks:
+                            assigned_chunks[gap_blks[0]] = trailing_chunks
+                        else:
+                            cleared_blks.add(gap_blks[0])
+                    elif len(gap_blks) == len(trailing_chunks):
+                        for b_id, ch in zip(gap_blks, trailing_chunks):
+                            assigned_chunks[b_id] = [ch]
+                    elif not trailing_chunks:
+                        cleared_blks.update(gap_blks)
+                    else:
+                        return None
+            else:
+                # Current pinned landmark is an image; trailing chunks belong to gap blocks before next landmark
+                if not gap_blks:
+                    if trailing_chunks:
+                        return None
+                elif len(gap_blks) == 1:
+                    if trailing_chunks:
+                        assigned_chunks[gap_blks[0]] = trailing_chunks
+                    else:
+                        cleared_blks.add(gap_blks[0])
+                elif len(gap_blks) == len(trailing_chunks):
+                    for b_id, ch in zip(gap_blks, trailing_chunks):
+                        assigned_chunks[b_id] = [ch]
+                elif not trailing_chunks:
+                    cleared_blks.update(gap_blks)
+                else:
+                    return None
+
+    changes: list[tuple[TextEditOp, TextEditOp | None]] = []
+    for b_id in range(len(blocks)):
+        blk = blocks[b_id]
+        base_entry = base_by_blk.get(b_id)
+        if b_id in cleared_blks:
+            new_text = ""
+            new_html = (
+                f"<div style=\"font-family:'{html_lib.escape(blk.font_family)}',sans-serif;"
+                f'font-size:{blk.font_size:.1f}pt;"><p>&nbsp;</p></div>'
+            )
+        else:
+            ch_list = assigned_chunks.get(b_id)
+            if not ch_list:
+                continue
+            if (
+                base_entry is not None
+                and len(ch_list) == 1
+                and ch_list[0]["anchor_free_html"] == base_entry["anchor_free_html"]
+            ):
+                continue
+            combined_anchor_free = "\n".join(c["anchor_free_html"] for c in ch_list)
+            plain_parts = [c["plain_text"] for c in ch_list if c["plain_text"]]
+            new_text = "\n".join(plain_parts).strip()
+            if not new_text:
+                new_html = (
+                    f"<div style=\"font-family:'{html_lib.escape(blk.font_family)}',sans-serif;"
+                    f'font-size:{blk.font_size:.1f}pt;"><p>&nbsp;</p></div>'
+                )
+            else:
+                new_html = qt_html_to_clean_html(
+                    combined_anchor_free,
+                    default_font=blk.font_family,
+                    default_size_pt=blk.font_size,
+                    default_color=blk.color_hex,
+                    line_height_ratio=blk.line_height_ratio,
+                )
+
+        prev_op = None
+        if existing_edits:
+            prev_raw = existing_edits.get(blk.base_page_idx, {}).get(blk.base_block_id)
+            if prev_raw is not None:
+                prev_op = copy.deepcopy(prev_raw)
+
+        op = TextEditOp(
+            edit_id=f"wf_{uuid.uuid4().hex[:8]}",
+            page_idx=blk.base_page_idx,
+            orig_rect=blk.base_rect,
+            target_rect=blk.base_rect,
+            original_text=prev_op.original_text if prev_op is not None else blk.plain_text,
+            original_html=prev_op.original_html if prev_op is not None else blk.html,
+            new_text=new_text,
+            new_html=new_html,
+            font_family=blk.font_family,
+            font_size=blk.font_size,
+            color_hex=blk.color_hex,
+            line_height_ratio=blk.line_height_ratio,
+            reflow_enabled=True,
+            is_new_block=blk.is_new_block,
+            block_id=blk.base_block_id,
+        )
+        changes.append((op, prev_op))
+
+    return changes
+
+
+def build_pdf_from_word_flow_html(
+    raw_html: str,
+    page_size: tuple[float, float] = (595.28, 841.89),
+    image_resources: dict[str, bytes] | None = None,
+) -> bytes:
+    """
+    Create a crisp multi-page vector PDF from continuous Word-Flow rich HTML
+    using MuPDF's Story pagination engine, preserving images, links, and contrast.
+    """
+    clean = qt_html_to_clean_html(raw_html)
+    prepared_html, css, arch = _prepare_word_flow_html_and_archive(clean, page_size, image_resources)
+    story = pymupdf.Story(html=prepared_html, user_css=css, archive=arch)
+
+    w, h = page_size
+    mediabox = pymupdf.Rect(0, 0, w, h)
+    content_rect = pymupdf.Rect(42, 42, w - 42, h - 42)
+    out_stream = io.BytesIO()
+    writer = pymupdf.DocumentWriter(out_stream)
+    more = True
+    pages_written = 0
+    while more and pages_written < 200:
+        dev = writer.begin_page(mediabox)
+        more, _ = story.place(content_rect)
+        story.draw(dev, None)
+        writer.end_page()
+        pages_written += 1
+    writer.close()
+
+    res_doc = pymupdf.open(stream=out_stream.getvalue(), filetype="pdf")
+    try:
+        try:
+            res_doc.subset_fonts()
+        except Exception:
+            pass
+        plain_source = html_lib.unescape(re.sub(r"<[^>]+>", " ", prepared_html))
+        repair_pdf_tounicode_cmaps(res_doc, source_text=plain_source)
+        return res_doc.tobytes(deflate=True, garbage=3)
+    finally:
+        res_doc.close()
