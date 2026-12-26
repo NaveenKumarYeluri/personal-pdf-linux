@@ -3,7 +3,9 @@
 > **AI agents:** read [AGENTS.md](AGENTS.md) first. Keep every item small enough to land in 1–2 single-purpose commits with tests.
 
 Current Milestone: **M3 — Native Qt6 Viewer, Canvas & Navigation UI** (next up; **M0, M1, and LNX-003/LNX-004 core engine done**).
-Windows Reference Baseline: `personal-pdf-windows` @ `488fa0a`.
+Windows Reference Baseline: `personal-pdf-windows` @ **`71cd250`** (includes PdfCraft `MS-001`..`MS-010` done, `MS-011`..`MS-032` planned).
+
+> **Feature Milestone Rule:** For new features beyond the base port (`LNX-004b`..`LNX-009`), pull **`MS-XXX`** items from [docs/FEATURE_MILESTONES.md](docs/FEATURE_MILESTONES.md) and mark them `[x]` with exact commit hashes.
 
 ## Next Up (Small Tasks)
 
@@ -13,6 +15,9 @@ Windows Reference Baseline: `personal-pdf-windows` @ `488fa0a`.
 - [ ] **LNX-007** (M3) Port `app/ui/page_widget.py` and `app/ui/main_window.py` with Linux branding (`Personal PDF Suite — Linux Edition`) and `QDesktopServices` / `xdg-open` verification.
 - [ ] **LNX-008** (M4) Port `app/ui/dialogs.py`, including CUPS-ready `PdfPrintDialog` (without Windows `OleInitialize`), plus Windows **BUG-043**, **FEAT-040**, **FEAT-041**.
 - [ ] **LNX-009** (M5) Add `assets/personal-pdf-suite.desktop`, PyInstaller spec for Linux, and build **both** `.AppImage` and Arch `PKGBUILD` (`.pkg.tar.zst`) artifacts in `.github/workflows/build-linux.yml`.
+- [ ] **LNX-010** (M6 / FM1) Port Windows `MS-001`..`MS-005`: Command Palette (`f5f89f7`), Two-Up spread view (`ade280b`), Dark-Page reading mode (`6305d1c`), logical Page Labels (`017e6dc`), and Page Fit persistence (`0197609`).
+- [ ] **LNX-011** (M6 / FM2) Port Windows `MS-006`..`MS-010`: OCG Layers sidebar panel (`40282c5`), Attachments manager (`dde44e1`), Sanitize Document (`c6605e4`), Incremental Save (`2746f34`), and Optimize/Compress PDF (`ee96aad`).
+- [ ] **LNX-012** (M6 / FM3–FM8) Implement remaining PdfCraft milestones **`MS-011`..`MS-032`** from [docs/FEATURE_MILESTONES.md](docs/FEATURE_MILESTONES.md) (threaded comments, `/AP` streams, outline editor, crop/boxes/resize/imposition, forms authoring/exchange, security/signatures/redaction audit, compare/OCR/measure, CLI/automation/MCP).
 
 ## Completed in Initial Setup
 
@@ -53,3 +58,5 @@ Windows Reference Baseline: `personal-pdf-windows` @ `488fa0a`.
 - `9ac9aa8` — `feat(engine): add HTML split, measure, and reflow helpers (LNX-004)`
 - `5c7bf63` — `feat(engine): port text block edit, reflow, and burn-in pipeline (LNX-004)`
 - `c9940e2` — `test(engine): cover text edit, reflow, find/replace, burn-in, redaction`
+- `1790f91` — `docs(m2): mark LNX-004 complete and hand off LNX-004b..LNX-009`
+- `4ea648f` — `docs(milestones): mirror PdfCraft feature milestones MS-001..MS-032 from Windows 71cd250`
