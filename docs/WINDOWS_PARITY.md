@@ -1,6 +1,6 @@
 # Windows-to-Linux Feature Parity Matrix
 
-Upstream reference: **[Personal PDF Suite — Windows Edition](https://github.com/NaveenKumarYeluri/personal-pdf-windows)** (audited at commit `488fa0a`).
+Upstream reference: **[Personal PDF Suite — Windows Edition](https://github.com/NaveenKumarYeluri/personal-pdf-windows)** (audited at commit **`71cd250`**).
 
 This file is the single source of truth linking every Windows module and feature to its Linux counterpart so nothing is skipped when features land in either repo.
 
@@ -35,14 +35,14 @@ This file is the single source of truth linking every Windows module and feature
 | `app/ui/icons.py` | `app/ui/icons.py` | **Planned (M3)** | HiDPI SVG icon caching & eraser cursor. |
 | `app/ui/floating_bar.py` | `app/ui/floating_bar.py` | **Planned (M3)** | Rich-text floating format toolbar. |
 | `app/ui/text_editor.py` | `app/ui/text_editor.py` | **Planned (M3)** | `InPlaceTextEditor`. |
-| `app/ui/sidebar.py` | `app/ui/sidebar.py` | **Planned (M3)** | `Pages`, `Outline`, `Notes` tabs with count badges, live filters, tooltips, shortcuts (`F2`, `Delete`), context menus. |
-| `app/ui/ribbon.py` | `app/ui/ribbon.py` | **Planned (M3)** | Keep `RibbonHeader.context_groups()` labels identical to Windows. |
-| `app/ui/page_widget.py` | `app/ui/page_widget.py` | **Planned (M3)** | Canvas rendering, overlays, drag/rotate/resize, selection. |
-| `app/ui/main_window.py` | `app/ui/main_window.py` | **Planned (M3)** | Tabs, context menus, undo/redo, recent files, shortcuts, Linux window titles, `xdg-open` / `QDesktopServices`. |
-| `app/ui/dialogs.py` | `app/ui/dialogs.py` | **Planned (M4)** | All 14 dialogs; drop `OleInitialize` in `PdfPrintDialog` and rely on Qt6/CUPS + Save as PDF. |
+| `app/ui/sidebar.py` | `app/ui/sidebar.py` | **Planned (M3, LNX-011)** | `Pages`, `Outline`, `Notes`, **`Layers` (OCG, `MS-006`)** tabs with count badges, live filters, page labels (`MS-004`), tooltips, shortcuts (`F2`, `Delete`), context menus. |
+| `app/ui/ribbon.py` | `app/ui/ribbon.py` | **Planned (M3, LNX-010)** | Keep `RibbonHeader.context_groups()` labels identical to Windows; add logical page label display (`MS-004`). |
+| `app/ui/page_widget.py` | `app/ui/page_widget.py` | **Planned (M3, LNX-010)** | Canvas rendering, overlays, drag/rotate/resize, selection, dark-page invert (`MS-003`). |
+| `app/ui/main_window.py` | `app/ui/main_window.py` | **Planned (M3, LNX-010..011)** | Tabs, context menus, undo/redo, recent files, shortcuts, Linux window titles, `xdg-open` / `QDesktopServices`, Two-Up (`MS-002`), Fit persistence (`MS-005`), Incremental save (`MS-009`). |
+| `app/ui/dialogs.py` | `app/ui/dialogs.py` | **Planned (M4, LNX-010..011)** | Base 14 dialogs + **`CommandPaletteDialog` (`MS-001`), `AttachmentsDialog` (`MS-007`), `SanitizeDialog` (`MS-008`), `OptimizeDialog` (`MS-010`)**; drop `OleInitialize` in `PdfPrintDialog` and rely on Qt6/CUPS + Save as PDF. |
 | `app/main.py` | `app/main.py` | **Bootstrap** | Headless CLI `--version` / `--check` today; launches `MainWindow` in M3. |
 
-## Feature Checklist (Linked to Windows Baseline `488fa0a`)
+## Feature Checklist (Linked to Windows Baseline `71cd250`)
 
 | Feature Area | Key Windows Features / IDs | Target Milestone | Status |
 | --- | --- | --- | --- |
@@ -60,6 +60,17 @@ This file is the single source of truth linking every Windows module and feature
 | Tabs, Sidebar & UX | Tab context menu, reopen closed tab (`Ctrl+Shift+T`), reload from disk, count badges, live filters & match tooltips (**FEAT-001**..**FEAT-011**, **FEAT-037**) | M3 | Planned |
 | Printing & Export | Print preview/CUPS (`PdfPrintDialog`), duplicate-page notice (**FEAT-008**), PNG/text export, form flattening | M1 (core), M4 (UI) | Core Ported |
 | Pending Windows Features | **FEAT-040** (shared ribbon color helper), **FEAT-041** (organizer Extract Selected count) | M3–M4 | Planned |
+| **MS-001** Command Palette (`Ctrl+K`) | Win `f5f89f7` — fuzzy search & execute tools/dialogs/commands | M6 (**LNX-010**) | Planned (Win Done) |
+| **MS-002** Two-Up / Spread View | Win `ade280b` — side-by-side view + Cover Page offset (`QSettings`) | M6 (**LNX-010**) | Planned (Win Done) |
+| **MS-003** Dark-Page / Inverted Reading | Win `6305d1c` — independent page color inversion | M6 (**LNX-010**) | Planned (Win Done) |
+| **MS-004** Logical PDF Page Labels | Win `017e6dc` — `i, ii, 1, A-1` in engine, ribbon, sidebar | M6 (**LNX-010**) | Planned (Win Done) |
+| **MS-005** Page Fit Mode Persistence | Win `0197609` — persist `Fit Width`/`Fit Page`/`100%` | M6 (**LNX-010**) | Planned (Win Done) |
+| **MS-006** OCG Layers Sidebar Panel | Win `40282c5` — toggle Optional Content Groups & re-render | M6 (**LNX-011**) | Planned (Win Done) |
+| **MS-007** Embedded File Attachments | Win `dde44e1` — list, extract, add, delete embedded files | M6 (**LNX-011**) | Planned (Win Done) |
+| **MS-008** Sanitize Document Dialog | Win `c6605e4` — strip metadata/JS/attachments/annots + GC rewrite | M6 (**LNX-011**) | Planned (Win Done) |
+| **MS-009** Incremental (Fearless) Save | Win `2746f34` — `saveIncr()` with safe full-rewrite fallback | M6 (**LNX-011**) | Planned (Win Done) |
+| **MS-010** Optimize / Compress PDF | Win `ee96aad` — downsample images, deflate, `garbage=4`, size preview | M6 (**LNX-011**) | Planned (Win Done) |
+| **MS-011..MS-032** PdfCraft FM3–FM8 | Threaded comments, `/AP` streams, outlines, crop/boxes/resize/imposition, forms, signatures/security, compare/OCR/measure, CLI/MCP — see [FEATURE_MILESTONES.md](FEATURE_MILESTONES.md) | M6 (**LNX-012**) | Planned |
 
 ## Packaging Comparison
 

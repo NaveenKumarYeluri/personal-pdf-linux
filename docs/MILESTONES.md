@@ -1,6 +1,8 @@
 # Milestones — Personal PDF Suite (Linux Edition)
 
-This roadmap sequences the full feature-parity port from [Personal PDF Suite — Windows Edition](https://github.com/NaveenKumarYeluri/personal-pdf-windows) (baseline `488fa0a`) into clean, testable Linux milestones.
+This roadmap sequences the full feature-parity port from [Personal PDF Suite — Windows Edition](https://github.com/NaveenKumarYeluri/personal-pdf-windows) (baseline **`71cd250`**) into clean, testable Linux milestones.
+
+For the 32 PdfCraft-inspired feature milestones (**`MS-001`..`MS-032`**, FM1–FM8), see [FEATURE_MILESTONES.md](FEATURE_MILESTONES.md).
 
 ```mermaid
 flowchart LR
@@ -9,6 +11,7 @@ flowchart LR
     M2 --> M3["M3: Viewer & Annotation UI"]
     M3 --> M4["M4: Dialogs, Print & Parity Polish"]
     M4 --> M5["M5: Arch PKGBUILD & AppImage Release"]
+    M5 --> M6["M6: PdfCraft Features (MS-001..032)"]
 ```
 
 ## M0 — Documentation, Privacy & CI Scaffold
@@ -59,9 +62,9 @@ flowchart LR
 - [ ] Port all dialogs from `app/ui/dialogs.py`: `OrganizerDialog`, `SignatureDialog`, `WatermarkDialog`, `StampPropertiesDialog`, `OverlayTransformDialog`, `BatesDialog`, `SplitDialog`, `MergeDialog`, `ProtectDialog`, `MetadataDialog`, `StickyNoteDialog`, `WordFlowDialog`, `FindReplaceDialog`.
 - [ ] Adapt `PdfPrintDialog` for Linux (CUPS via Qt6 `QPrinter`, no Windows `OleInitialize`, plus `Save as PDF File...`).
 - [ ] Implement open upstream Windows items: **BUG-043**, **FEAT-040**, **FEAT-041**.
-- [ ] Verify every row in [WINDOWS_PARITY.md](WINDOWS_PARITY.md) is marked `Ported` or `Linux N/A`.
+- [ ] Verify every base-port row in [WINDOWS_PARITY.md](WINDOWS_PARITY.md) is marked `Ported` or `Linux N/A`.
 
-**Exit criteria:** 100% feature parity with Windows baseline `488fa0a` plus any subsequent upstream additions.
+**Exit criteria:** 100% feature parity with base Windows edition (`488fa0a`).
 
 ## M5 — Linux Packaging & Release Automation (GitHub Actions Only)
 **Status:** Planned
@@ -70,3 +73,11 @@ flowchart LR
 - [ ] Build **both** portable `.AppImage` and Arch Linux `PKGBUILD` (`.pkg.tar.zst`) artifacts exclusively via GitHub Actions (`archlinux:latest`).
 - [ ] Finalize Arch Linux `PKGBUILD` pointing to tagged release source/checksums.
 - [ ] Tag `v2.0.0-linux` once verified on Wayland and X11.
+
+## M6 — PdfCraft Feature Milestones (`MS-001`..`MS-032`)
+**Status:** Queued (Windows `71cd250` already completed FM1 & FM2: `MS-001`..`MS-010`)
+- [ ] **LNX-010 (FM1 — Navigation, Reading Modes & Command Palette):** Port `MS-001`..`MS-005` (`f5f89f7`, `ade280b`, `6305d1c`, `017e6dc`, `0197609`).
+- [ ] **LNX-011 (FM2 — Layers, Attachments, Sanitize, Incremental Save & Optimize):** Port `MS-006`..`MS-010` (`40282c5`, `dde44e1`, `c6605e4`, `2746f34`, `ee96aad`).
+- [ ] **LNX-012 (FM3–FM8 — Review, Geometry, Forms, Security, Compare/OCR/Measure, CLI/MCP):** Track and implement `MS-011`..`MS-032` in [FEATURE_MILESTONES.md](FEATURE_MILESTONES.md).
+
+**Exit criteria:** Full parity with Windows `71cd250` (`MS-001`..`MS-010`) plus phased completion of `MS-011`..`MS-032`.
