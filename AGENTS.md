@@ -6,12 +6,8 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 
 ## Low-Token Onboarding (Read Order)
 1. Read this file first.
-2. Read [BACKLOG.md](BACKLOG.md) to pick the next small task.
-3. Check the relevant specialist doc only when needed:
-   - Delivery milestones & phase exit criteria: [docs/MILESTONES.md](docs/MILESTONES.md)
-   - PdfCraft feature milestones (`MS-001`..`MS-032`): [docs/FEATURE_MILESTONES.md](docs/FEATURE_MILESTONES.md)
-   - Bugs & upstream Windows bug ports: [docs/BUGS.md](docs/BUGS.md)
-   - Windows-to-Linux parity matrix: [docs/WINDOWS_PARITY.md](docs/WINDOWS_PARITY.md)
+2. Read [docs/MILESTONES.md](docs/MILESTONES.md) — **single source of truth** for the task queue (`LNX-xxx`, `MS-001`..`MS-032`), Windows parity, and bugs.
+3. Check specialist docs only when needed:
    - Architecture & OS adaptation layer: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
    - Commit rules, privacy, Indian naming: [docs/GIT_AND_PRIVACY.md](docs/GIT_AND_PRIVACY.md)
    - GitHub Actions builds vs local checks: [docs/CI_AND_BUILDS.md](docs/CI_AND_BUILDS.md)
@@ -37,7 +33,7 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 3. **Indian names everywhere possible**: Use fictional Indian names in docs, sample PDFs, test cases, default placeholders, and commit examples (e.g., *Aarav Sharma*, *Priya Nair*, *Rohan Verma*, *Ananya Iyer*, *Vikram Patel*, *Meera Deshmukh*, *Kabir Reddy*, *Sneha Kulkarni*).
 4. **GitHub Actions Arch Linux builds only**: Do **not** run heavy packaging (`pyinstaller`, `appimagetool`, `makepkg`) locally. Use GitHub Actions ([.github/workflows/build-linux.yml](.github/workflows/build-linux.yml), running in `archlinux:latest`) for full builds/artifacts. Only run **light** checks locally (`pytest` on core/targeted tests, `python -m compileall`, `git status`).
 5. **Local commits unless asked to push**: Make commits locally; push to remote only when the user explicitly requests it.
-6. **Sync with Windows reference**: When porting a feature or fix from `personal-pdf-windows`, cite the Windows commit hash or ID (`BUG-xxx` / `FEAT-xxx`) in [docs/BUGS.md](docs/BUGS.md) and [docs/WINDOWS_PARITY.md](docs/WINDOWS_PARITY.md).
+6. **Sync with Windows reference**: When porting a feature or fix from `personal-pdf-windows`, cite the Windows commit hash or ID (`BUG-xxx` / `FEAT-xxx` / `MS-xxx`) in [docs/MILESTONES.md](docs/MILESTONES.md).
 7. **Always use latest software & action versions**: Keep builds on the latest stable runtimes, packages, and GitHub Actions (e.g., `archlinux:latest`, `pacman -Syu`, and Node 24+ actions such as `actions/checkout@v7` and `actions/upload-artifact@v7` — never deprecated Node 20 actions like `actions/checkout@v4`).
 
 ## Light Arch Linux Commands
@@ -62,5 +58,5 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 ## Mandatory Session End Checklist
 1. Verify light tests pass for every code change committed.
 2. Confirm `git status` is clean and no personal data or build artifacts are staged.
-3. Update [BACKLOG.md](BACKLOG.md), and update [docs/BUGS.md](docs/BUGS.md) / [docs/WINDOWS_PARITY.md](docs/WINDOWS_PARITY.md) / [docs/MILESTONES.md](docs/MILESTONES.md) / [docs/FEATURE_MILESTONES.md](docs/FEATURE_MILESTONES.md) with exact commit hashes.
+3. Update [docs/MILESTONES.md](docs/MILESTONES.md) with exact commit hashes for completed tasks, features, and bugs.
 4. Keep `AGENTS.md` concise; update only when module layout, commands, or invariants change.
