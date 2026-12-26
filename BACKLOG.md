@@ -19,4 +19,24 @@ Windows Reference Baseline: `personal-pdf-windows` @ `488fa0a`.
 
 ## Completed in Initial Setup
 
-*(Updated with commit hashes at the end of this session.)*
+- `f5b738c` — `chore(git): harden gitignore to exclude personal data and build outputs`
+- `274b009` — `chore(config): add pyproject.toml with pytest configuration`
+- `c18b4ee` — `docs(readme): link Windows reference repo and document map`
+- `cb4531c` — `docs(ai): add AGENTS.md onboarding guide and hard invariants`
+- `b418364` — `docs(ai): add CLAUDE.md and Copilot instructions`
+- `f568a9d` — `docs(backlog): initialize active Linux task queue`
+- `97611c8` — `docs(milestones): add phased M0-M5 Linux delivery roadmap`
+- `7cfa53e` — `docs(bugs): add Linux bug tracker and Windows upstream mapping`
+- `d92a8b6` — `docs(parity): add Windows-to-Linux feature parity matrix`
+- `983a33c` — `docs(arch): document Linux adaptation layer and font aliasing`
+- `6e3ec9f` — `docs(policy): document small commits, privacy, and Indian naming`
+- `ad8b6a6` — `docs(ci): document GitHub Actions builds and light local checks`
+- `9e88284` — `docs(contributing): add short contributor checklist`
+- `aabfec5` — `feat(models): port cross-platform PDF dataclasses`
+- `ee437d3` — `feat(ligatures): port CMap ligature healer (parity with win ed85022, ba70058)`
+- `8ed8208` — `feat(fonts): add Linux fontconfig discovery and alias mapping`
+- `1315d2f` — `feat(signature): port ink removal and Linux typed signature renderer`
+- `248ffe4` — `feat(ops): port split, merge, organize, watermark, metadata, and AES-256 ops`
+- `2391381` — `feat(main): add CLI bootstrap with --version and --check probes`
+- `2e6df10` — `test(core): add synthetic unit tests using Indian sample names`
+- `cdba1cd` — `ci(linux): run compileall, --check probe, and xvfb pytest suite`
