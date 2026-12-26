@@ -615,10 +615,6 @@ def get_font_archive() -> pymupdf.Archive | None:
     return _build_css_and_archive(tuple(sorted(FONT_CATALOG.keys())))[1]
 
 
-# Compatibility alias for modules ported directly from the Windows edition.
-get_windows_font_archive = get_font_archive
-
-
 @lru_cache(maxsize=1)
 def build_mupdf_font_css() -> str:
     """Build @font-face rules for MuPDF Story/insert_htmlbox matching Linux fonts."""
