@@ -1,0 +1,2606 @@
+"""Modal dialogs: Visual Page Organizer, Signature Studio, Watermark, Bates, Split, Merge, Protect, Metadata, Word-Flow Editor."""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import math
+import os
+import sys
+import pymupdf
+from PySide6.QtCore import QPoint, QRectF, QSettings, QSize, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QIcon,
+    QImage,
+    QKeySequence,
+    QPageLayout,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QShortcut,
+    QTextCharFormat,
+    QTextCursor,
+    QTextListFormat,
+    QTransform,
+)
+from PySide6.QtPrintSupport import QPrintDialog, QPrintPreviewWidget, QPrinter, QPrinterInfo
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QColorDialog,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPushButton,
+    QRadioButton,
+    QSlider,
+    QSpinBox,
+    QTabWidget,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.core.document_ops import PageOp, _clean_pdf_stem, format_bates_label, normalize_bates_config, parse_page_ranges
+from app.core.fonts import available_ui_fonts
+from app.core.pdf_engine import PDFDocumentEngine
+from app.core.signature import extract_signature_ink_bytes, render_typed_signature_png
+
+
+def _make_ok_cancel_buttons(
+    accept_slot,
+    reject_slot,
+    ok_text: str | None = None,
+) -> QDialogButtonBox:
+    """Create an Ok/Cancel dialog button box with accented primary action styling."""
+    btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    ok_btn = btns.button(QDialogButtonBox.Ok)
+    ok_btn.setObjectName("PrimaryBtn")
+    if ok_text:
+        ok_btn.setText(ok_text)
+    btns.accepted.connect(accept_slot)
+    btns.rejected.connect(reject_slot)
+    return btns
+
+
+class OrganizerDialog(QDialog):
+    """Visual Page Grid organizer supporting reorder, rotate, delete, duplicate, blank page, extract."""
+
+    def __init__(self, pdf_bytes: bytes, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setWindowTitle("Organize Pages")
+        self.resize(860, 580)
+        self._pdf_bytes = pdf_bytes
+        self._engine = PDFDocumentEngine(pdf_bytes)
+        self.extract_indices: list[int] | None = None
+        self.extract_ops: list[PageOp] | None = None
+
+        root = QVBoxLayout(self)
+
+        bar = QHBoxLayout()
+        for label, slot in [
+            ("◀ Move Left", lambda: self._move(-1)),
+            ("▶ Move Right", lambda: self._move(1)),
+            ("↺ Rotate Left", lambda: self._rotate(-90)),
+            ("↻ Rotate Right", lambda: self._rotate(90)),
+            ("⟲ Reset Rot.", self._reset_rotations),
+            ("⧉ Duplicate", self._duplicate),
+            ("+ Blank Page", self._insert_blank),
+            ("⇅ Reverse", self._reverse),
+            ("⤓ Extract Selected", self._extract),
+            ("🗑 Delete", self._delete),
+        ]:
+            btn = QPushButton(label)
+            if "Delete" in label:
+                btn.setObjectName("DangerBtn")
+            elif "Reverse" in label:
+                self.btn_reverse = btn
+            elif "Reset Rot." in label:
+                btn.setToolTip("Reset pending rotation deltas on selected pages (or all if none selected)")
+                self.btn_reset_rot = btn
+            btn.clicked.connect(slot)
+            bar.addWidget(btn)
+        root.addLayout(bar)
+
+        self.grid = QListWidget()
+        self.grid.setViewMode(QListWidget.IconMode)
+        self.grid.setIconSize(QSize(130, 170))
+        self.grid.setGridSize(QSize(160, 210))
+        self.grid.setResizeMode(QListWidget.Adjust)
+        self.grid.setSelectionMode(QListWidget.ExtendedSelection)
+        self.grid.setDragDropMode(QListWidget.InternalMove)
+        self.grid.setSpacing(8)
+        QShortcut(
+            QKeySequence(Qt.Key_Delete),
+            self.grid,
+            context=Qt.WidgetWithChildrenShortcut,
+            activated=self._delete,
+        )
+        QShortcut(
+            QKeySequence(Qt.Key_Backspace),
+            self.grid,
+            context=Qt.WidgetWithChildrenShortcut,
+            activated=self._delete,
+        )
+        QShortcut(
+            QKeySequence("Ctrl+D"),
+            self.grid,
+            context=Qt.WidgetWithChildrenShortcut,
+            activated=self._duplicate,
+        )
+        QShortcut(
+            QKeySequence("Ctrl+A"),
+            self.grid,
+            context=Qt.WidgetWithChildrenShortcut,
+            activated=self.grid.selectAll,
+        )
+        QShortcut(
+            QKeySequence("Ctrl+I"),
+            self.grid,
+            context=Qt.WidgetWithChildrenShortcut,
+            activated=self._invert_selection,
+        )
+        root.addWidget(self.grid)
+
+        status_row = QHBoxLayout()
+        self.lbl_status = QLabel()
+        self.lbl_status.setStyleSheet("font-size: 11px;")
+        self.lbl_shortcuts = QLabel("Shortcuts: Ctrl+A All • Ctrl+I Invert • Ctrl+D Duplicate • Del Delete")
+        self.lbl_shortcuts.setStyleSheet("font-size: 11px; color: #64748b;")
+        status_row.addWidget(self.lbl_status)
+        status_row.addStretch()
+        status_row.addWidget(self.lbl_shortcuts)
+        root.addLayout(status_row)
+        self.grid.itemSelectionChanged.connect(self._update_status)
+
+        self._populate()
+
+        root.addWidget(_make_ok_cancel_buttons(self.accept, self.reject, "Apply Page Changes"))
+
+    def _populate(self) -> None:
+        self.grid.clear()
+        for pno in range(self._engine.page_count):
+            samples, w, h, stride = self._engine.render_thumbnail_rgb(pno, max_width=130)
+            qimg = QImage(samples, w, h, stride, QImage.Format_RGB888).copy()
+            pm = QPixmap.fromImage(qimg)
+            data = {"orig_idx": pno, "rot": 0}
+            item = QListWidgetItem(QIcon(pm), f"Page {pno + 1}")
+            item.setData(Qt.UserRole, data)
+            item.setData(Qt.UserRole + 1, pm)
+            item.setToolTip(self._format_page_tooltip(data))
+            self.grid.addItem(item)
+        self._engine.invalidate_cache()
+        self._update_status()
+
+    def _update_status(self) -> None:
+        total = self.grid.count()
+        sel = len(self.grid.selectedItems())
+        self.lbl_status.setText(f"{total} page(s) • {sel} selected" if sel else f"{total} page(s)")
+        page_lbl = "page" if total == 1 else "pages"
+        self.setWindowTitle(f"Organize Pages ({total} {page_lbl})")
+        self.btn_reverse.setEnabled(total >= 2)
+        target_rows = self._selected_rows() or list(range(total))
+        rot_count = sum(
+            1 for r in target_rows if int((self.grid.item(r).data(Qt.UserRole) or {}).get("rot", 0)) != 0
+        )
+        self.btn_reset_rot.setEnabled(rot_count > 0)
+        self.btn_reset_rot.setText(f"⟲ Reset Rot. ({rot_count})" if rot_count > 0 else "⟲ Reset Rot.")
+
+    def _reverse(self) -> None:
+        count = self.grid.count()
+        if count < 2:
+            return
+        selected_ids = {id(it) for it in self.grid.selectedItems()}
+        items = [self.grid.takeItem(0) for _ in range(count)]
+        for it in reversed(items):
+            self.grid.addItem(it)
+            it.setSelected(id(it) in selected_ids)
+        self._update_status()
+
+    def _selected_rows(self) -> list[int]:
+        return sorted({self.grid.row(it) for it in self.grid.selectedItems()})
+
+    def _invert_selection(self) -> None:
+        for i in range(self.grid.count()):
+            it = self.grid.item(i)
+            it.setSelected(not it.isSelected())
+        self._update_status()
+
+    def _move(self, delta: int) -> None:
+        rows = self._selected_rows()
+        if not rows:
+            return
+        if delta < 0:
+            limit = 0
+            for r in rows:
+                if r > limit:
+                    it = self.grid.takeItem(r)
+                    self.grid.insertItem(r - 1, it)
+                    it.setSelected(True)
+                    limit = r
+                else:
+                    limit = r + 1
+        else:
+            limit = self.grid.count() - 1
+            for r in reversed(rows):
+                if r < limit:
+                    it = self.grid.takeItem(r)
+                    self.grid.insertItem(r + 1, it)
+                    it.setSelected(True)
+                    limit = r
+                else:
+                    limit = r - 1
+
+    @staticmethod
+    def _format_page_label(data: dict) -> str:
+        base_lbl = f"Page {data['orig_idx'] + 1}" if data["orig_idx"] is not None else "Blank Page"
+        copy_suffix = " (Copy)" if data.get("copy") else ""
+        rot_suffix = f" ({data['rot']}°)" if data.get("rot") else ""
+        return f"{base_lbl}{copy_suffix}{rot_suffix}"
+
+    @staticmethod
+    def _format_page_tooltip(data: dict) -> str:
+        base = f"Original Page {data['orig_idx'] + 1}" if data["orig_idx"] is not None else "Inserted Blank Page"
+        parts = [base]
+        if data.get("copy"):
+            parts.append("Duplicate copy")
+        rot = int(data.get("rot", 0))
+        if rot:
+            parts.append(f"Rotated {rot}°")
+        return " • ".join(parts)
+
+    def _apply_rotation_to_item(self, it: QListWidgetItem, rot: int) -> None:
+        data = dict(it.data(Qt.UserRole))
+        data["rot"] = rot % 360
+        it.setData(Qt.UserRole, data)
+        orig_pm = it.data(Qt.UserRole + 1)
+        if isinstance(orig_pm, QPixmap) and not orig_pm.isNull():
+            rot_pm = orig_pm.transformed(QTransform().rotate(data["rot"]), Qt.SmoothTransformation)
+            it.setIcon(QIcon(rot_pm.scaled(130, 170, Qt.KeepAspectRatio, Qt.SmoothTransformation)))
+        it.setText(self._format_page_label(data))
+        it.setToolTip(self._format_page_tooltip(data))
+
+    def _rotate(self, delta: int) -> None:
+        for r in self._selected_rows():
+            it = self.grid.item(r)
+            data = it.data(Qt.UserRole) or {}
+            self._apply_rotation_to_item(it, int(data.get("rot", 0)) + delta)
+        self._update_status()
+
+    def _reset_rotations(self) -> None:
+        rows = self._selected_rows() or list(range(self.grid.count()))
+        for r in rows:
+            it = self.grid.item(r)
+            data = it.data(Qt.UserRole) or {}
+            if int(data.get("rot", 0)) != 0:
+                self._apply_rotation_to_item(it, 0)
+        self._update_status()
+
+    def _duplicate(self) -> None:
+        for r in reversed(self._selected_rows()):
+            src = self.grid.item(r)
+            data = dict(src.data(Qt.UserRole))
+            data["copy"] = True
+            clone = QListWidgetItem(src.icon(), self._format_page_label(data))
+            clone.setData(Qt.UserRole, data)
+            clone.setData(Qt.UserRole + 1, src.data(Qt.UserRole + 1))
+            clone.setToolTip(self._format_page_tooltip(data))
+            self.grid.insertItem(r + 1, clone)
+        self._update_status()
+
+    def _insert_blank(self) -> None:
+        rows = self._selected_rows()
+        insert_at = (rows[-1] + 1) if rows else self.grid.count()
+        pm = QPixmap(110, 155)
+        pm.fill(Qt.white)
+        data = {"orig_idx": None, "rot": 0}
+        it = QListWidgetItem(QIcon(pm), "Blank Page")
+        it.setData(Qt.UserRole, data)
+        it.setData(Qt.UserRole + 1, pm)
+        it.setToolTip(self._format_page_tooltip(data))
+        self.grid.insertItem(insert_at, it)
+        self._update_status()
+
+    def _delete(self) -> None:
+        rows = self._selected_rows()
+        if not rows:
+            return
+        if len(rows) >= self.grid.count():
+            QMessageBox.warning(self, "Organize Pages", "At least one page must remain in the document.")
+            return
+        for r in reversed(rows):
+            self.grid.takeItem(r)
+        self._update_status()
+
+    def _extract(self) -> None:
+        indices: list[int] = []
+        ops: list[PageOp] = []
+        for r in self._selected_rows():
+            data = self.grid.item(r).data(Qt.UserRole)
+            if data["orig_idx"] is not None:
+                indices.append(data["orig_idx"])
+                ops.append(PageOp(original_index=data["orig_idx"], rotation_delta=int(data.get("rot", 0))))
+        if not indices:
+            QMessageBox.information(self, "Extract Pages", "Select one or more existing pages first.")
+            return
+        self.extract_indices = indices
+        self.extract_ops = ops
+        self.accept()
+
+    def get_operations(self) -> list[PageOp]:
+        ops: list[PageOp] = []
+        for i in range(self.grid.count()):
+            data = self.grid.item(i).data(Qt.UserRole)
+            ops.append(PageOp(original_index=data["orig_idx"], rotation_delta=data["rot"]))
+        return ops
+
+
+class _SignaturePad(QWidget):
+    """Canvas widget for drawing electronic signatures."""
+
+    strokesChanged = Signal(int)
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setFixedSize(480, 170)
+        self._strokes: list[list[QPoint]] = []
+        self._cur: list[QPoint] = []
+        self.pen_color = QColor("#000000")
+
+    def clear(self) -> None:
+        self._strokes.clear()
+        self._cur.clear()
+        self.strokesChanged.emit(0)
+        self.update()
+
+    def undo_stroke(self) -> None:
+        if self._strokes:
+            self._strokes.pop()
+            self.strokesChanged.emit(len(self._strokes))
+            self.update()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton:
+            self._cur = [event.position().toPoint()]
+            self.update()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._cur:
+            self._cur.append(event.position().toPoint())
+            self.update()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self._cur:
+            self._strokes.append(self._cur)
+            self._cur = []
+            self.strokesChanged.emit(len(self._strokes))
+            self.update()
+
+    def _paint_strokes(self, p: QPainter, strokes: list[list[QPoint]], width: float) -> None:
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setPen(QPen(self.pen_color, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        for st in strokes:
+            if len(st) == 1:
+                p.drawPoint(st[0])
+            elif len(st) >= 2:
+                path = QPainterPath(st[0])
+                for pt in st[1:]:
+                    path.lineTo(pt)
+                p.drawPath(path)
+
+    def paintEvent(self, event) -> None:
+        p = QPainter(self)
+        p.fillRect(self.rect(), Qt.white)
+        p.setPen(QPen(QColor("#cbd5e1"), 1))
+        p.drawRect(0, 0, self.width() - 1, self.height() - 1)
+        self._paint_strokes(p, self._strokes + ([self._cur] if self._cur else []), 2.8)
+
+    def to_png_bytes(self) -> bytes | None:
+        if not self._strokes:
+            return None
+        xs = [pt.x() for st in self._strokes for pt in st]
+        ys = [pt.y() for st in self._strokes for pt in st]
+        if not xs or not ys:
+            return None
+        img = QImage(self.size(), QImage.Format_RGBA8888)
+        img.fill(Qt.transparent)
+        p = QPainter(img)
+        self._paint_strokes(p, self._strokes, 3.0)
+        p.end()
+
+        pad = 12
+        x0 = max(0, min(xs) - pad)
+        y0 = max(0, min(ys) - pad)
+        x1 = min(self.width(), max(xs) + pad + 1)
+        y1 = min(self.height(), max(ys) + pad + 1)
+        cropped = img.copy(x0, y0, max(1, x1 - x0), max(1, y1 - y0))
+
+        from PySide6.QtCore import QBuffer, QIODevice
+
+        qbuf = QBuffer()
+        qbuf.open(QIODevice.WriteOnly)
+        cropped.save(qbuf, "PNG")
+        return bytes(qbuf.data())
+
+
+class SignatureDialog(QDialog):
+    """Draw, type, upload, or reuse electronic signatures with adaptive background removal."""
+
+    _SAVED_SIGNATURES: list[tuple[str, bytes]] = []
+    _SETTINGS_KEY = "saved_signatures"
+    _MAX_SAVED = 8
+
+    @classmethod
+    def _load_saved_signatures(cls, force: bool = False) -> None:
+        if not force and cls._SAVED_SIGNATURES:
+            return
+        try:
+            raw = QSettings("Personal", "Personal PDF Suite").value(cls._SETTINGS_KEY, "[]")
+            items = json.loads(raw) if isinstance(raw, str) else []
+            loaded: list[tuple[str, bytes]] = []
+            if isinstance(items, list):
+                for entry in items[: cls._MAX_SAVED]:
+                    if isinstance(entry, (list, tuple)) and len(entry) == 2:
+                        try:
+                            lbl, b64 = str(entry[0]), str(entry[1])
+                            png_bytes = base64.b64decode(b64.encode("ascii"), validate=True)
+                        except (ValueError, UnicodeEncodeError):
+                            continue
+                        if png_bytes:
+                            loaded.append((lbl, png_bytes))
+            if loaded:
+                cls._SAVED_SIGNATURES[:] = loaded
+        except Exception as err:
+            logging.getLogger(__name__).warning("Failed to load saved signatures: %s", err)
+
+    @classmethod
+    def _persist_saved_signatures(cls) -> None:
+        try:
+            payload = json.dumps(
+                [[lbl, base64.b64encode(png).decode("ascii")] for lbl, png in cls._SAVED_SIGNATURES[: cls._MAX_SAVED]],
+                ensure_ascii=True,
+            )
+            settings = QSettings("Personal", "Personal PDF Suite")
+            settings.setValue(cls._SETTINGS_KEY, payload)
+            settings.sync()
+        except Exception as err:
+            logging.getLogger(__name__).warning("Failed to persist saved signatures: %s", err)
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self._load_saved_signatures()
+        self.setWindowTitle("Create Signature")
+        self.resize(560, 410)
+        self.result_png_bytes: bytes | None = None
+        self._raw_upload_bytes: bytes | None = None
+        self._ink_color_hex: str = "#000000"
+        self._typed_style: str = "script"
+
+        root = QVBoxLayout(self)
+        self.tabs = QTabWidget()
+        root.addWidget(self.tabs)
+
+        # Tab 1: Draw
+        w_draw = QWidget()
+        ld = QVBoxLayout(w_draw)
+        self.pad = _SignaturePad()
+        ld.addWidget(self.pad, alignment=Qt.AlignCenter)
+        dh = QHBoxLayout()
+        self.btn_undo_stroke = QPushButton("Undo Stroke")
+        self.btn_undo_stroke.clicked.connect(self.pad.undo_stroke)
+        self.btn_clear_pad = QPushButton("Clear")
+        self.btn_clear_pad.clicked.connect(self.pad.clear)
+        self.btn_undo_stroke.setEnabled(False)
+        self.btn_clear_pad.setEnabled(False)
+        self.pad.strokesChanged.connect(
+            lambda n: (
+                self.btn_undo_stroke.setEnabled(n > 0),
+                self.btn_clear_pad.setEnabled(n > 0),
+            )
+        )
+        btn_black = QPushButton("Black Ink")
+        btn_black.clicked.connect(lambda: self._set_ink("#000000"))
+        btn_blue = QPushButton("Blue Ink")
+        btn_blue.clicked.connect(lambda: self._set_ink("#0033aa"))
+        btn_red = QPushButton("Red Ink")
+        btn_red.clicked.connect(lambda: self._set_ink("#b91c1c"))
+        for b in (self.btn_undo_stroke, self.btn_clear_pad, btn_black, btn_blue, btn_red):
+            dh.addWidget(b)
+        dh.addStretch()
+        ld.addLayout(dh)
+        self.tabs.addTab(w_draw, "Draw")
+
+        # Tab 2: Type
+        w_type = QWidget()
+        lt = QVBoxLayout(w_type)
+        self.type_input = QLineEdit()
+        self.type_input.setPlaceholderText("Type your signature name...")
+        lt.addWidget(self.type_input)
+
+        th_type = QHBoxLayout()
+        th_type.addWidget(QLabel("Style:"))
+        self.type_style_combo = QComboBox()
+        self.type_style_combo.addItem("Cursive Script", "script")
+        self.type_style_combo.addItem("Georgia Serif", "serif")
+        self.type_style_combo.addItem("Classic Italic", "classic")
+        self.type_style_combo.currentIndexChanged.connect(self._on_type_style_changed)
+        th_type.addWidget(self.type_style_combo)
+        for lbl, hex_c in [("Black", "#000000"), ("Blue", "#0033aa"), ("Red", "#b91c1c")]:
+            b_col = QPushButton(lbl)
+            b_col.clicked.connect(lambda _=False, hc=hex_c: self._set_ink(hc))
+            th_type.addWidget(b_col)
+        th_type.addStretch()
+        lt.addLayout(th_type)
+
+        self.type_preview = QLabel("Your Signature")
+        self.type_preview.setAlignment(Qt.AlignCenter)
+        self.type_preview.setFont(QFont("Segoe Script", 24, QFont.Bold))
+        self.type_preview.setStyleSheet(
+            "background-color: #ffffff; color: #000000; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px;"
+        )
+        self.type_input.textChanged.connect(lambda t: self.type_preview.setText(t.strip() or "Your Signature"))
+        lt.addWidget(self.type_preview, stretch=1)
+        self.tabs.addTab(w_type, "Type")
+
+        # Tab 3: Upload with paper removal
+        w_img = QWidget()
+        li = QVBoxLayout(w_img)
+        btn_pick = QPushButton("Choose Signature Image (PNG/JPG)...")
+        btn_pick.clicked.connect(self._pick_image)
+        li.addWidget(btn_pick)
+        self.chk_rm_bg = QCheckBox("Remove paper background (Extract transparent ink)")
+        self.chk_rm_bg.setChecked(True)
+        li.addWidget(self.chk_rm_bg)
+        th = QHBoxLayout()
+        th.addWidget(QLabel("Ink Sensitivity:"))
+        self.slider_thresh = QSlider(Qt.Horizontal)
+        self.slider_thresh.setRange(140, 250)
+        self.slider_thresh.setValue(215)
+        self.lbl_thresh_val = QLabel(str(self.slider_thresh.value()))
+        self.lbl_thresh_val.setMinimumWidth(28)
+        self.lbl_thresh_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.slider_thresh.valueChanged.connect(
+            lambda v: (self.lbl_thresh_val.setText(str(v)), self._refresh_upload_preview())
+        )
+        self.chk_rm_bg.toggled.connect(self.slider_thresh.setEnabled)
+        self.chk_rm_bg.toggled.connect(self.lbl_thresh_val.setEnabled)
+        self.chk_rm_bg.toggled.connect(lambda _: self._refresh_upload_preview())
+        th.addWidget(self.slider_thresh, stretch=1)
+        th.addWidget(self.lbl_thresh_val)
+        li.addLayout(th)
+        self.upload_preview = QLabel("No image loaded")
+        self.upload_preview.setAlignment(Qt.AlignCenter)
+        self.upload_preview.setMinimumHeight(130)
+        self.upload_preview.setStyleSheet(
+            "background-color: #ffffff; color: #475569; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px;"
+        )
+        li.addWidget(self.upload_preview, stretch=1)
+        self.tabs.addTab(w_img, "Upload Image")
+
+        # Tab 4: Saved Signatures
+        w_saved = QWidget()
+        ls = QVBoxLayout(w_saved)
+        self.saved_list = QListWidget()
+        self.saved_list.setObjectName("SignatureSavedList")
+        self.saved_list.setIconSize(QSize(220, 64))
+        self.saved_list.itemDoubleClicked.connect(lambda _it: self._on_accept())
+        QShortcut(
+            QKeySequence(Qt.Key_Delete),
+            self.saved_list,
+            context=Qt.WidgetWithChildrenShortcut,
+            activated=self._delete_selected_saved,
+        )
+        ls.addWidget(self.saved_list)
+        saved_btns = QHBoxLayout()
+        saved_btns.addStretch()
+        self.btn_delete_saved = QPushButton("Delete Selected")
+        self.btn_delete_saved.clicked.connect(self._delete_selected_saved)
+        self.btn_clear_saved = QPushButton("Clear Saved Signatures")
+        self.btn_clear_saved.clicked.connect(self._clear_saved)
+        saved_btns.addWidget(self.btn_delete_saved)
+        saved_btns.addWidget(self.btn_clear_saved)
+        ls.addLayout(saved_btns)
+        self.tabs.addTab(w_saved, f"Saved ({len(self._SAVED_SIGNATURES)})")
+        self._populate_saved_list()
+
+        bottom_row = QHBoxLayout()
+        self.chk_save_reuse = QCheckBox("Save signature for quick reuse")
+        self.chk_save_reuse.setChecked(True)
+        bottom_row.addWidget(self.chk_save_reuse)
+        bottom_row.addStretch()
+        bottom_row.addWidget(_make_ok_cancel_buttons(self._on_accept, self.reject, "Place Signature"))
+        root.addLayout(bottom_row)
+
+    def _populate_saved_list(self) -> None:
+        self.saved_list.clear()
+        for idx, (label, png_bytes) in enumerate(self._SAVED_SIGNATURES):
+            pm = QPixmap()
+            pm.loadFromData(png_bytes, "PNG")
+            it = QListWidgetItem(QIcon(pm), label)
+            it.setData(Qt.UserRole, idx)
+            self.saved_list.addItem(it)
+        if self.saved_list.count() > 0:
+            self.saved_list.setCurrentRow(0)
+        self.tabs.setTabText(3, f"Saved ({len(self._SAVED_SIGNATURES)})")
+        has_saved = bool(self._SAVED_SIGNATURES)
+        self.btn_delete_saved.setEnabled(has_saved)
+        self.btn_clear_saved.setEnabled(has_saved)
+
+    def _delete_selected_saved(self) -> None:
+        row = self.saved_list.currentRow()
+        if not (0 <= row < len(self._SAVED_SIGNATURES)):
+            return
+        self._SAVED_SIGNATURES.pop(row)
+        self._persist_saved_signatures()
+        self._populate_saved_list()
+        if self.saved_list.count() > 0:
+            self.saved_list.setCurrentRow(min(row, self.saved_list.count() - 1))
+
+    def _clear_saved(self) -> None:
+        self._SAVED_SIGNATURES.clear()
+        self._persist_saved_signatures()
+        self._populate_saved_list()
+
+    def _on_type_style_changed(self, _idx: int) -> None:
+        self._typed_style = str(self.type_style_combo.currentData() or "script")
+        font_map = {
+            "script": QFont("Segoe Script", 24, QFont.Bold),
+            "serif": QFont("Georgia", 24, QFont.Normal, True),
+            "classic": QFont("Times New Roman", 24, QFont.Normal, True),
+        }
+        self.type_preview.setFont(font_map.get(self._typed_style, font_map["script"]))
+
+    def _set_ink(self, hex_col: str) -> None:
+        self._ink_color_hex = hex_col
+        self.pad.pen_color = QColor(hex_col)
+        self.pad.update()
+        self.type_preview.setStyleSheet(
+            f"background-color: #ffffff; color: {hex_col}; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px;"
+        )
+
+    def _pick_image(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Select Signature Image", "", "Images (*.png *.jpg *.jpeg *.bmp *.webp)"
+        )
+        if not path:
+            return
+        try:
+            with open(path, "rb") as f:
+                raw = f.read()
+            png = extract_signature_ink_bytes(
+                raw,
+                remove_bg=self.chk_rm_bg.isChecked(),
+                threshold=self.slider_thresh.value(),
+            )
+        except Exception as err:
+            QMessageBox.warning(self, "Signature Image", f"Could not load image:\n{err}")
+            return
+        self._raw_upload_bytes = raw
+        self._display_upload_png(png)
+
+    def _refresh_upload_preview(self) -> None:
+        if not self._raw_upload_bytes:
+            return
+        try:
+            png = extract_signature_ink_bytes(
+                self._raw_upload_bytes,
+                remove_bg=self.chk_rm_bg.isChecked(),
+                threshold=self.slider_thresh.value(),
+            )
+        except Exception as err:
+            QMessageBox.warning(self, "Signature Image", f"Could not process image:\n{err}")
+            return
+        self._display_upload_png(png)
+
+    def _display_upload_png(self, png: bytes) -> None:
+        self._processed_upload_png = png
+        pm = QPixmap()
+        pm.loadFromData(png, "PNG")
+        self.upload_preview.setPixmap(pm.scaled(420, 140, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def _on_accept(self) -> None:
+        tab_idx = self.tabs.currentIndex()
+        label = "Drawn Signature"
+        if tab_idx == 0:
+            self.result_png_bytes = self.pad.to_png_bytes()
+        elif tab_idx == 1:
+            txt = self.type_input.text().strip()
+            if txt:
+                label = f"Typed: {txt}"
+                self.result_png_bytes = render_typed_signature_png(
+                    txt, self._ink_color_hex, font_style=self._typed_style
+                )
+        elif tab_idx == 2:
+            label = "Uploaded Signature"
+            self.result_png_bytes = getattr(self, "_processed_upload_png", None)
+        else:
+            row = self.saved_list.currentRow()
+            if 0 <= row < len(self._SAVED_SIGNATURES):
+                self.result_png_bytes = self._SAVED_SIGNATURES[row][1]
+
+        if not self.result_png_bytes:
+            QMessageBox.warning(self, "Signature", "Please draw, type, upload, or select a signature first.")
+            return
+        if tab_idx != 3 and self.chk_save_reuse.isChecked():
+            existing = [b for _, b in self._SAVED_SIGNATURES]
+            if self.result_png_bytes not in existing:
+                self._SAVED_SIGNATURES.insert(0, (label, self.result_png_bytes))
+                del self._SAVED_SIGNATURES[self._MAX_SAVED :]
+                self._persist_saved_signatures()
+        self.accept()
+
+
+def _safe_qcolor(color_hex: str) -> QColor:
+    col = QColor(color_hex or "#000000")
+    return col if col.isValid() else QColor("#000000")
+
+
+def _style_color_swatch_btn(btn: QPushButton, color_hex: str) -> None:
+    col = _safe_qcolor(color_hex)
+    lum = 0.299 * col.red() + 0.587 * col.green() + 0.114 * col.blue()
+    fg = "#0f172a" if lum > 150 else "#ffffff"
+    btn.setText(col.name().upper())
+    btn.setStyleSheet(
+        f"background-color: {col.name()}; color: {fg}; border: 1px solid #64748b; "
+        "border-radius: 5px; padding: 4px 10px; font-weight: 600;"
+    )
+
+
+def _norm_dialog_angle(angle: float) -> int:
+    if isinstance(angle, bool):
+        return 0
+    try:
+        num = float(angle)
+    except (TypeError, ValueError):
+        return 0
+    if not math.isfinite(num):
+        return 0
+    norm = ((num + 180.0) % 360.0) - 180.0
+    val = int(round(norm))
+    return 180 if val == -180 and num > 0 else val
+
+
+def _safe_dialog_int(value: object, default: int) -> int:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(num):
+        return default
+    return int(round(num))
+
+
+class WatermarkDialog(QDialog):
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        editing: bool = False,
+        text: str = "CONFIDENTIAL",
+        font_family: str = "Arial",
+        font_size: int = 48,
+        angle: int = -45,
+        opacity_pct: int = 25,
+        color_hex: str = "#ff0000",
+        pos_x: float = 0.0,
+        pos_y: float = 0.0,
+    ):
+        super().__init__(parent)
+        self.setWindowTitle("Edit Watermark Properties" if editing else "Add Watermark")
+        self.color_hex = color_hex
+        self._editing = editing
+        form = QFormLayout(self)
+
+        self.txt = QLineEdit(text)
+        self.font_combo = QComboBox()
+        fonts = available_ui_fonts()
+        self.font_combo.addItems(fonts)
+        self.font_combo.setMaxVisibleItems(16)
+        f_idx = self.font_combo.findText(font_family, Qt.MatchFixedString)
+        if f_idx >= 0:
+            self.font_combo.setCurrentIndex(f_idx)
+
+        self.size = QSpinBox()
+        self.size.setRange(10, 160)
+        self.size.setValue(_safe_dialog_int(font_size, 48))
+        self.size.setSuffix(" pt")
+
+        self.angle = QSpinBox()
+        self.angle.setRange(-180, 180)
+        self.angle.setValue(_norm_dialog_angle(angle))
+        self.angle.setSuffix("°")
+
+        self.opacity = QSpinBox()
+        self.opacity.setRange(5, 100)
+        self.opacity.setValue(_safe_dialog_int(opacity_pct, 25))
+        self.opacity.setSuffix("%")
+
+        self.btn_col = QPushButton()
+        _style_color_swatch_btn(self.btn_col, self.color_hex)
+        self.btn_col.clicked.connect(self._pick_col)
+
+        form.addRow("Watermark Text:", self.txt)
+        form.addRow("Font:", self.font_combo)
+        form.addRow("Font Size:", self.size)
+        form.addRow("Rotation Angle:", self.angle)
+        form.addRow("Opacity:", self.opacity)
+        form.addRow("Color:", self.btn_col)
+
+        if editing:
+            self.pos_x = QSpinBox()
+            self.pos_x.setRange(0, 5000)
+            self.pos_x.setValue(_safe_dialog_int(pos_x, 0))
+            self.pos_x.setSuffix(" pt")
+            self.pos_y = QSpinBox()
+            self.pos_y.setRange(0, 5000)
+            self.pos_y.setValue(_safe_dialog_int(pos_y, 0))
+            self.pos_y.setSuffix(" pt")
+            pos_row = QHBoxLayout()
+            pos_row.addWidget(QLabel("X:"))
+            pos_row.addWidget(self.pos_x)
+            pos_row.addWidget(QLabel("Y:"))
+            pos_row.addWidget(self.pos_y)
+            form.addRow("Center Position:", pos_row)
+        else:
+            self.scope_combo = QComboBox()
+            self.scope_combo.addItems(["All Pages", "Current Page Only"])
+            form.addRow("Apply To:", self.scope_combo)
+
+        self.lbl_summary = QLabel()
+        self.lbl_summary.setStyleSheet("font-size: 11px; color: #64748b;")
+        form.addRow("Summary:", self.lbl_summary)
+        self.font_combo.currentTextChanged.connect(self._update_summary)
+        self.size.valueChanged.connect(self._update_summary)
+        self.angle.valueChanged.connect(self._update_summary)
+        self.opacity.valueChanged.connect(self._update_summary)
+        self._update_summary()
+
+        btns = _make_ok_cancel_buttons(self.accept, self.reject)
+        self.btn_reset = QPushButton("Reset Defaults")
+        self.btn_reset.setToolTip("Restore default font size, angle, opacity, and color")
+        self.btn_reset.clicked.connect(self._reset_defaults)
+        btns.addButton(self.btn_reset, QDialogButtonBox.ResetRole)
+        form.addRow(btns)
+
+    def _reset_defaults(self) -> None:
+        self.size.setValue(48)
+        self.angle.setValue(-45)
+        self.opacity.setValue(25)
+        self.color_hex = "#ff0000"
+        _style_color_swatch_btn(self.btn_col, self.color_hex)
+        self._update_summary()
+
+    def _update_summary(self, *_args) -> None:
+        self.lbl_summary.setText(
+            f"{self.font_combo.currentText()} • {self.size.value()} pt • "
+            f"{self.angle.value()}° • {self.opacity.value()}% opacity"
+        )
+
+    def _pick_col(self) -> None:
+        c = QColorDialog.getColor(_safe_qcolor(self.color_hex), self, "Watermark Color")
+        if c.isValid():
+            self.color_hex = c.name()
+            _style_color_swatch_btn(self.btn_col, self.color_hex)
+
+
+class StampPropertiesDialog(QDialog):
+    """Edit stamp text, font, size, color, opacity, rotation, position, and dimensions."""
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        text: str = "APPROVED",
+        font_family: str = "Arial",
+        font_size: int = 18,
+        angle: int = -8,
+        opacity_pct: int = 85,
+        color_hex: str = "#dc2626",
+        pos_x: float = 0.0,
+        pos_y: float = 0.0,
+        width_pt: float = 180.0,
+        height_pt: float = 52.0,
+    ):
+        super().__init__(parent)
+        self.setWindowTitle("Stamp Properties")
+        self.color_hex = color_hex
+        self._orig_size = (_safe_dialog_int(width_pt, 180), _safe_dialog_int(height_pt, 52))
+        form = QFormLayout(self)
+
+        self.txt = QLineEdit(text)
+        self.font_combo = QComboBox()
+        self.font_combo.addItems(available_ui_fonts())
+        self.font_combo.setMaxVisibleItems(16)
+        f_idx = self.font_combo.findText(font_family, Qt.MatchFixedString)
+        if f_idx >= 0:
+            self.font_combo.setCurrentIndex(f_idx)
+
+        self.size = QSpinBox()
+        self.size.setRange(8, 140)
+        self.size.setValue(_safe_dialog_int(font_size, 18))
+        self.size.setSuffix(" pt")
+
+        self.angle = QSpinBox()
+        self.angle.setRange(-180, 180)
+        self.angle.setValue(_norm_dialog_angle(angle))
+        self.angle.setSuffix("°")
+
+        self.opacity = QSpinBox()
+        self.opacity.setRange(5, 100)
+        self.opacity.setValue(_safe_dialog_int(opacity_pct, 85))
+        self.opacity.setSuffix("%")
+
+        self.btn_col = QPushButton()
+        _style_color_swatch_btn(self.btn_col, self.color_hex)
+        self.btn_col.clicked.connect(self._pick_col)
+
+        self.pos_x = QSpinBox()
+        self.pos_x.setRange(0, 5000)
+        self.pos_x.setValue(_safe_dialog_int(pos_x, 0))
+        self.pos_x.setSuffix(" pt")
+        self.pos_y = QSpinBox()
+        self.pos_y.setRange(0, 5000)
+        self.pos_y.setValue(_safe_dialog_int(pos_y, 0))
+        self.pos_y.setSuffix(" pt")
+        pos_row = QHBoxLayout()
+        pos_row.addWidget(QLabel("X:"))
+        pos_row.addWidget(self.pos_x)
+        pos_row.addWidget(QLabel("Y:"))
+        pos_row.addWidget(self.pos_y)
+
+        self.box_w = QSpinBox()
+        self.box_w.setRange(40, 2000)
+        self.box_w.setValue(self._orig_size[0])
+        self.box_w.setSuffix(" pt")
+        self.box_h = QSpinBox()
+        self.box_h.setRange(20, 2000)
+        self.box_h.setValue(self._orig_size[1])
+        self.box_h.setSuffix(" pt")
+        dim_row = QHBoxLayout()
+        dim_row.addWidget(QLabel("W:"))
+        dim_row.addWidget(self.box_w)
+        dim_row.addWidget(QLabel("H:"))
+        dim_row.addWidget(self.box_h)
+
+        form.addRow("Stamp Text:", self.txt)
+        form.addRow("Font:", self.font_combo)
+        form.addRow("Font Size:", self.size)
+        form.addRow("Rotation Angle:", self.angle)
+        form.addRow("Opacity:", self.opacity)
+        form.addRow("Color:", self.btn_col)
+        form.addRow("Center Position:", pos_row)
+        form.addRow("Box Size:", dim_row)
+
+        self.lbl_summary = QLabel()
+        self.lbl_summary.setStyleSheet("font-size: 11px; color: #64748b;")
+        form.addRow("Summary:", self.lbl_summary)
+        self.font_combo.currentTextChanged.connect(self._update_summary)
+        self.size.valueChanged.connect(self._update_summary)
+        self.angle.valueChanged.connect(self._update_summary)
+        self.opacity.valueChanged.connect(self._update_summary)
+        self._update_summary()
+
+        btns = _make_ok_cancel_buttons(self.accept, self.reject)
+        self.btn_reset = QPushButton("Reset Defaults")
+        self.btn_reset.setToolTip("Restore default font size, angle, opacity, color, and original box size")
+        self.btn_reset.clicked.connect(self._reset_defaults)
+        btns.addButton(self.btn_reset, QDialogButtonBox.ResetRole)
+        form.addRow(btns)
+
+    def _reset_defaults(self) -> None:
+        self.size.setValue(18)
+        self.angle.setValue(-8)
+        self.opacity.setValue(85)
+        self.color_hex = "#dc2626"
+        _style_color_swatch_btn(self.btn_col, self.color_hex)
+        self.box_w.setValue(self._orig_size[0])
+        self.box_h.setValue(self._orig_size[1])
+        self._update_summary()
+
+    def _update_summary(self, *_args) -> None:
+        self.lbl_summary.setText(
+            f"{self.font_combo.currentText()} • {self.size.value()} pt • "
+            f"{self.angle.value()}° • {self.opacity.value()}% opacity"
+        )
+
+    def _pick_col(self) -> None:
+        c = QColorDialog.getColor(_safe_qcolor(self.color_hex), self, "Stamp Color")
+        if c.isValid():
+            self.color_hex = c.name()
+            _style_color_swatch_btn(self.btn_col, self.color_hex)
+
+
+class OverlayTransformDialog(QDialog):
+    """Edit position, size, rotation, and opacity for image/signature overlays."""
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        angle: int = 0,
+        opacity_pct: int = 100,
+        pos_x: float = 0.0,
+        pos_y: float = 0.0,
+        width_pt: float = 120.0,
+        height_pt: float = 80.0,
+    ):
+        super().__init__(parent)
+        self.setWindowTitle("Image / Signature Properties")
+        form = QFormLayout(self)
+
+        self.angle = QSpinBox()
+        self.angle.setRange(-180, 180)
+        self.angle.setValue(_norm_dialog_angle(angle))
+        self.angle.setSuffix("°")
+
+        self.opacity = QSpinBox()
+        self.opacity.setRange(5, 100)
+        self.opacity.setValue(_safe_dialog_int(opacity_pct, 100))
+        self.opacity.setSuffix("%")
+
+        self.pos_x = QSpinBox()
+        self.pos_x.setRange(0, 5000)
+        self.pos_x.setValue(_safe_dialog_int(pos_x, 0))
+        self.pos_x.setSuffix(" pt")
+        self.pos_y = QSpinBox()
+        self.pos_y.setRange(0, 5000)
+        self.pos_y.setValue(_safe_dialog_int(pos_y, 0))
+        self.pos_y.setSuffix(" pt")
+        pos_row = QHBoxLayout()
+        pos_row.addWidget(QLabel("X:"))
+        pos_row.addWidget(self.pos_x)
+        pos_row.addWidget(QLabel("Y:"))
+        pos_row.addWidget(self.pos_y)
+
+        self.box_w = QSpinBox()
+        self.box_w.setRange(20, 3000)
+        self._orig_size = (max(20, _safe_dialog_int(width_pt, 120)), max(16, _safe_dialog_int(height_pt, 80)))
+        self.box_w.setValue(self._orig_size[0])
+        self.box_w.setSuffix(" pt")
+        self.box_h = QSpinBox()
+        self.box_h.setRange(16, 3000)
+        self.box_h.setValue(self._orig_size[1])
+        self.box_h.setSuffix(" pt")
+        dim_row = QHBoxLayout()
+        dim_row.addWidget(QLabel("W:"))
+        dim_row.addWidget(self.box_w)
+        dim_row.addWidget(QLabel("H:"))
+        dim_row.addWidget(self.box_h)
+
+        form.addRow("Rotation Angle:", self.angle)
+        form.addRow("Opacity:", self.opacity)
+        form.addRow("Center Position:", pos_row)
+        form.addRow("Size:", dim_row)
+
+        self.lbl_summary = QLabel()
+        self.lbl_summary.setStyleSheet("font-size: 11px; color: #64748b;")
+        form.addRow("Summary:", self.lbl_summary)
+        self.angle.valueChanged.connect(self._update_summary)
+        self.opacity.valueChanged.connect(self._update_summary)
+        self.box_w.valueChanged.connect(self._update_summary)
+        self.box_h.valueChanged.connect(self._update_summary)
+        self._update_summary()
+
+        btns = _make_ok_cancel_buttons(self.accept, self.reject)
+        self.btn_reset = QPushButton("Reset Defaults")
+        self.btn_reset.setToolTip("Restore default angle (0°), opacity (100%), and original size")
+        self.btn_reset.clicked.connect(self._reset_defaults)
+        btns.addButton(self.btn_reset, QDialogButtonBox.ResetRole)
+        form.addRow(btns)
+
+    def _reset_defaults(self) -> None:
+        self.angle.setValue(0)
+        self.opacity.setValue(100)
+        self.box_w.setValue(self._orig_size[0])
+        self.box_h.setValue(self._orig_size[1])
+        self._update_summary()
+
+    def _update_summary(self, *_args) -> None:
+        self.lbl_summary.setText(
+            f"{self.angle.value()}° • {self.opacity.value()}% opacity • "
+            f"{self.box_w.value()}×{self.box_h.value()} pt"
+        )
+
+
+class BatesDialog(QDialog):
+    def __init__(self, parent: QWidget | None = None, config: dict | None = None, total_pages: int = 1):
+        super().__init__(parent)
+        self.setWindowTitle("Headers, Footers & Bates Numbering")
+        self.remove_requested: bool = False
+        safe_total = 1 if isinstance(total_pages, bool) or not isinstance(total_pages, int) else max(1, total_pages)
+        self._total_pages = safe_total
+        cfg = normalize_bates_config(config) or {}
+        self.color_hex: str = str(cfg.get("color_hex") or "#333333")
+        form = QFormLayout(self)
+
+        self.prefix = QLineEdit(str(cfg.get("prefix") or ""))
+        self.prefix.setPlaceholderText("e.g. DOC- or CONF-")
+        self.start = QSpinBox()
+        self.start.setRange(1, 99999)
+        self.start.setValue(int(cfg.get("start_number", 1)))
+
+        self.fmt = QComboBox()
+        self.fmt.setEditable(True)
+        self.fmt.addItems(["Page {page} of {total}", "{page}", "Page {page}"])
+        fmt_val = str(cfg.get("fmt") or "Page {page} of {total}")
+        if self.fmt.findText(fmt_val) < 0:
+            self.fmt.addItem(fmt_val)
+        self.fmt.setCurrentText(fmt_val)
+
+        self.pos = QComboBox()
+        self.pos.addItems(["bottom-center", "bottom-right", "bottom-left", "top-center", "top-right", "top-left"])
+        pos_idx = self.pos.findText(str(cfg.get("position") or "bottom-center"))
+        if pos_idx >= 0:
+            self.pos.setCurrentIndex(pos_idx)
+
+        self.font_size = QSpinBox()
+        self.font_size.setRange(7, 36)
+        self.font_size.setValue(int(cfg.get("font_size", 10)))
+        self.font_size.setSuffix(" pt")
+
+        self.btn_col = QPushButton()
+        _style_color_swatch_btn(self.btn_col, self.color_hex)
+        self.btn_col.clicked.connect(self._pick_col)
+
+        self.lbl_preview = QLabel()
+        self.lbl_preview.setStyleSheet("font-size: 11px;")
+        self.lbl_range_preview = QLabel()
+        self.lbl_range_preview.setStyleSheet("font-size: 11px; color: #64748b;")
+        self.lbl_summary = QLabel()
+        self.lbl_summary.setStyleSheet("font-size: 11px; color: #64748b;")
+        self.prefix.textChanged.connect(self._update_preview)
+        self.start.valueChanged.connect(self._update_preview)
+        self.fmt.currentTextChanged.connect(self._update_preview)
+        self.pos.currentTextChanged.connect(self._update_summary)
+        self.font_size.valueChanged.connect(self._update_summary)
+
+        form.addRow("Prefix:", self.prefix)
+        form.addRow("Start Number:", self.start)
+        form.addRow("Format:", self.fmt)
+        form.addRow("Position:", self.pos)
+        form.addRow("Font Size:", self.font_size)
+        form.addRow("Color:", self.btn_col)
+        form.addRow("Preview:", self.lbl_preview)
+        form.addRow("Range:", self.lbl_range_preview)
+        form.addRow("Summary:", self.lbl_summary)
+        self._update_preview()
+        self._update_summary()
+
+        btns = _make_ok_cancel_buttons(self.accept, self.reject, ok_text="Update Bates" if config else None)
+        self.btn_reset = QPushButton("Reset Defaults")
+        self.btn_reset.setToolTip("Restore default prefix, start number, format, position, font size, and color")
+        self.btn_reset.clicked.connect(self._reset_defaults)
+        btns.addButton(self.btn_reset, QDialogButtonBox.ResetRole)
+        if config is not None:
+            self.btn_remove = QPushButton("Remove Bates")
+            self.btn_remove.clicked.connect(self._on_remove_clicked)
+            btns.addButton(self.btn_remove, QDialogButtonBox.DestructiveRole)
+        else:
+            self.btn_remove = None
+        form.addRow(btns)
+
+    def _reset_defaults(self) -> None:
+        self.prefix.clear()
+        self.start.setValue(1)
+        self.fmt.setCurrentText("Page {page} of {total}")
+        self.pos.setCurrentText("bottom-center")
+        self.font_size.setValue(10)
+        self.color_hex = "#333333"
+        _style_color_swatch_btn(self.btn_col, self.color_hex)
+        self._update_preview()
+        self._update_summary()
+
+    def _update_preview(self) -> None:
+        start_num = self.start.value()
+        last_num = start_num + self._total_pages - 1
+        fmt_val = self.fmt.currentText().strip() or "Page {page} of {total}"
+        first_lbl = format_bates_label(fmt_val, start_num, last_num, self.prefix.text())
+        self.lbl_preview.setText(first_lbl)
+        if self._total_pages > 1:
+            last_lbl = format_bates_label(fmt_val, last_num, last_num, self.prefix.text())
+            self.lbl_range_preview.setText(f"{first_lbl}  …  {last_lbl}")
+        else:
+            self.lbl_range_preview.setText(first_lbl)
+
+    def _update_summary(self, *_args) -> None:
+        self.lbl_summary.setText(
+            f"{self.pos.currentText()} • {self.font_size.value()} pt • {_safe_qcolor(self.color_hex).name().upper()}"
+        )
+
+    def _pick_col(self) -> None:
+        c = QColorDialog.getColor(_safe_qcolor(self.color_hex), self, "Bates Number Color")
+        if c.isValid():
+            self.color_hex = c.name()
+            _style_color_swatch_btn(self.btn_col, self.color_hex)
+            self._update_summary()
+
+    def _on_remove_clicked(self) -> None:
+        self.remove_requested = True
+        self.accept()
+
+    def get_config(self) -> dict:
+        return {
+            "prefix": self.prefix.text().strip(),
+            "start_number": self.start.value(),
+            "fmt": self.fmt.currentText().strip() or "Page {page} of {total}",
+            "position": self.pos.currentText(),
+            "font_size": self.font_size.value(),
+            "color_hex": self.color_hex,
+        }
+
+
+class SplitDialog(QDialog):
+    def __init__(self, total_pages: int, parent: QWidget | None = None, doc_name: str = "document"):
+        super().__init__(parent)
+        self.setWindowTitle("Split PDF Document")
+        self.total_pages = total_pages
+        self._doc_stem = _clean_pdf_stem(doc_name)
+        form = QFormLayout(self)
+
+        self.rb_ranges = QRadioButton("Split by custom page ranges:")
+        self.rb_ranges.setChecked(True)
+        self.ranges_input = QLineEdit()
+        self.ranges_input.setPlaceholderText("e.g. 1-3, 5, 7-10")
+        self.ranges_input.setClearButtonEnabled(True)
+
+        self.rb_every_n = QRadioButton("Split every N pages:")
+        self.every_n_spin = QSpinBox()
+        self.every_n_spin.setRange(1, max(1, total_pages))
+        self.every_n_spin.setValue(1)
+        self.every_n_spin.setEnabled(False)
+
+        self.rb_ranges.toggled.connect(self.ranges_input.setEnabled)
+        self.rb_every_n.toggled.connect(self.every_n_spin.setEnabled)
+
+        hint = QLabel(f"Document has {total_pages} page(s). Each part creates a separate PDF file.")
+        hint.setWordWrap(True)
+        self.lbl_range_status = QLabel()
+        self.lbl_range_status.setWordWrap(True)
+
+        self.ranges_input.textChanged.connect(self._update_range_feedback)
+        self.rb_ranges.toggled.connect(self._update_range_feedback)
+        self.rb_every_n.toggled.connect(self._update_range_feedback)
+        self.every_n_spin.valueChanged.connect(self._update_range_feedback)
+
+        form.addRow(self.rb_ranges, self.ranges_input)
+        form.addRow(self.rb_every_n, self.every_n_spin)
+        form.addRow(hint)
+        form.addRow(self.lbl_range_status)
+        self.lbl_output_preview = QLabel()
+        self.lbl_output_preview.setStyleSheet("font-size: 11px; color: #64748b;")
+        form.addRow(self.lbl_output_preview)
+
+        btns = _make_ok_cancel_buttons(self._validate_and_accept, self.reject, "Split & Save")
+        self.btn_reset = QPushButton("Reset")
+        self.btn_reset.setToolTip("Reset to custom page ranges mode and clear inputs")
+        self.btn_reset.clicked.connect(self._reset_inputs)
+        btns.addButton(self.btn_reset, QDialogButtonBox.ResetRole)
+        form.addRow(btns)
+        self._update_range_feedback()
+
+    def _reset_inputs(self) -> None:
+        self.rb_ranges.setChecked(True)
+        self.ranges_input.clear()
+        self.every_n_spin.setValue(1)
+        self.ranges_input.setFocus()
+        self._update_range_feedback()
+
+    def _update_range_feedback(self) -> None:
+        if self.is_every_n_mode():
+            n = self.every_n_value()
+            files = math.ceil(self.total_pages / max(1, n)) if self.total_pages > 0 else 0
+            self.lbl_range_status.setStyleSheet("font-size: 11px; color: #16a34a;")
+            self.lbl_range_status.setText(f"Will create {files} PDF file(s) ({n} page(s) per part).")
+            if self.total_pages > 0:
+                end1 = min(self.total_pages, n)
+                part_lbl = "page_1" if end1 == 1 else f"pages_1-{end1}"
+                self.lbl_output_preview.setText(f"First output: {self._doc_stem}_{part_lbl}.pdf")
+            else:
+                self.lbl_output_preview.setText("")
+            return
+        txt = self.ranges_input.text().strip()
+        if not txt:
+            self.lbl_range_status.setStyleSheet("font-size: 11px;")
+            self.lbl_range_status.setText(f"Enter comma-separated ranges (1-{max(1, self.total_pages)}).")
+            self.lbl_output_preview.setText("")
+            return
+        try:
+            parts = parse_page_ranges(txt, self.total_pages)
+        except ValueError as err:
+            self.lbl_range_status.setStyleSheet("font-size: 11px; color: #dc2626;")
+            self.lbl_range_status.setText(str(err))
+            self.lbl_output_preview.setText("")
+            return
+        self.lbl_range_status.setStyleSheet("font-size: 11px; color: #16a34a;")
+        self.lbl_range_status.setText(f"Valid: will create {len(parts)} PDF file(s).")
+        s0, e0 = parts[0]
+        part_lbl = f"page_{s0}" if s0 == e0 else f"pages_{s0}-{e0}"
+        self.lbl_output_preview.setText(f"First output: {self._doc_stem}_{part_lbl}.pdf")
+
+    def is_every_n_mode(self) -> bool:
+        return self.rb_every_n.isChecked()
+
+    def every_n_value(self) -> int:
+        return int(self.every_n_spin.value())
+
+    def _validate_and_accept(self) -> None:
+        if not self.is_every_n_mode():
+            try:
+                parse_page_ranges(self.ranges_input.text(), self.total_pages)
+            except ValueError as err:
+                QMessageBox.warning(self, "Invalid Page Range", str(err))
+                return
+        self.accept()
+
+
+class MergeDialog(QDialog):
+    def __init__(
+        self,
+        current_name: str | None = None,
+        parent: QWidget | None = None,
+        current_page_count: int | None = None,
+    ):
+        super().__init__(parent)
+        self.setWindowTitle("Combine & Merge PDFs")
+        self.resize(520, 380)
+        self.file_paths: list[str] = []
+        self._page_counts: list[int] = []
+        self._current_page_count = current_page_count
+
+        root = QVBoxLayout(self)
+        if current_name:
+            self.chk_include_current = QCheckBox(f"Include currently open document ({current_name}) first")
+            self.chk_include_current.setChecked(True)
+            self.chk_include_current.toggled.connect(self._update_summary)
+            root.addWidget(self.chk_include_current)
+        else:
+            self.chk_include_current = None
+
+        bar = QHBoxLayout()
+        btn_add = QPushButton("+ Add PDF Files...")
+        btn_add.clicked.connect(self._add_files)
+        self.btn_up = QPushButton("▲ Move Up")
+        self.btn_up.clicked.connect(lambda: self._move(-1))
+        self.btn_down = QPushButton("▼ Move Down")
+        self.btn_down.clicked.connect(lambda: self._move(1))
+        self.btn_reverse = QPushButton("⇅ Reverse")
+        self.btn_reverse.clicked.connect(self._reverse_items)
+        self.btn_rm = QPushButton("✕ Remove")
+        self.btn_rm.clicked.connect(self._remove_selected)
+        self.btn_clear = QPushButton("Clear All")
+        self.btn_clear.clicked.connect(self._clear_all)
+        for b in (btn_add, self.btn_up, self.btn_down, self.btn_reverse, self.btn_rm, self.btn_clear):
+            bar.addWidget(b)
+        root.addLayout(bar)
+
+        self.list_widget = QListWidget()
+        self.list_widget.currentRowChanged.connect(self._sync_action_buttons)
+        root.addWidget(self.list_widget)
+        QShortcut(QKeySequence(Qt.Key_Delete), self.list_widget, activated=self._remove_selected, context=Qt.WidgetShortcut)
+        QShortcut(QKeySequence(Qt.Key_Backspace), self.list_widget, activated=self._remove_selected, context=Qt.WidgetShortcut)
+
+        self.lbl_summary = QLabel()
+        self.lbl_summary.setStyleSheet("font-size: 11px;")
+        root.addWidget(self.lbl_summary)
+        self._update_summary()
+        self._sync_action_buttons()
+
+        root.addWidget(_make_ok_cancel_buttons(self._validate_and_accept, self.reject, "Merge PDFs"))
+
+    @staticmethod
+    def _inspect_pdf(path: str) -> tuple[bool, int, str]:
+        """Verify that path is a readable, unencrypted PDF and return (ok, page_count, error)."""
+        try:
+            doc = pymupdf.open(path)
+        except Exception as err:
+            return False, 0, str(err)
+        try:
+            if not doc.is_pdf:
+                return False, 0, "Not a valid PDF file"
+            if doc.needs_pass:
+                return False, 0, "Password-protected PDF (unlock before merging)"
+            return True, len(doc), ""
+        finally:
+            doc.close()
+
+    @staticmethod
+    def _format_file_size(size_bytes: int) -> str:
+        if size_bytes >= 1024 * 1024:
+            return f"{size_bytes / (1024 * 1024):.1f} MB"
+        if size_bytes >= 1024:
+            return f"{size_bytes / 1024:.1f} KB"
+        return f"{size_bytes} B"
+
+    def add_file_paths(self, paths: list[str], show_warnings: bool = True) -> list[tuple[str, str]]:
+        """Validate and append PDF files to the merge list, returning any (path, reason) skipped."""
+        skipped: list[tuple[str, str]] = []
+        sync_counts = len(self._page_counts) == len(self.file_paths)
+        for p in paths:
+            ok, n_pages, err = self._inspect_pdf(p)
+            if not ok:
+                skipped.append((p, err))
+                continue
+            self.file_paths.append(p)
+            if sync_counts:
+                self._page_counts.append(n_pages)
+            page_lbl = f"{n_pages} page{'s' if n_pages != 1 else ''}"
+            lbl = f"{os.path.basename(p)} ({page_lbl}) — {p}"
+            item = QListWidgetItem(lbl)
+            try:
+                size_str = self._format_file_size(os.path.getsize(p))
+                item.setToolTip(f"{p} ({page_lbl} • {size_str})")
+            except OSError:
+                item.setToolTip(f"{p} ({page_lbl})")
+            self.list_widget.addItem(item)
+        self._update_summary()
+        self._sync_action_buttons()
+        if skipped and show_warnings:
+            details = "\n".join(f"• {os.path.basename(fp)}: {reason}" for fp, reason in skipped)
+            QMessageBox.warning(self, "Combine PDFs", f"Skipped unreadable or encrypted file(s):\n{details}")
+        return skipped
+
+    def _add_files(self) -> None:
+        paths, _ = QFileDialog.getOpenFileNames(self, "Select PDF Files to Merge", "", "PDF Files (*.pdf)")
+        if paths:
+            self.add_file_paths(paths)
+
+    def _move(self, delta: int) -> None:
+        row = self.list_widget.currentRow()
+        target = row + delta
+        if row < 0 or not (0 <= target < self.list_widget.count()):
+            return
+        sync_counts = len(self._page_counts) == len(self.file_paths)
+        it = self.list_widget.takeItem(row)
+        self.list_widget.insertItem(target, it)
+        self.list_widget.setCurrentRow(target)
+        path = self.file_paths.pop(row)
+        self.file_paths.insert(target, path)
+        if sync_counts:
+            cnt = self._page_counts.pop(row)
+            self._page_counts.insert(target, cnt)
+        self._sync_action_buttons()
+
+    def _remove_selected(self) -> None:
+        row = self.list_widget.currentRow()
+        if row < 0:
+            return
+        sync_counts = len(self._page_counts) == len(self.file_paths)
+        self.list_widget.takeItem(row)
+        self.file_paths.pop(row)
+        if sync_counts:
+            self._page_counts.pop(row)
+        self._update_summary()
+        self._sync_action_buttons()
+
+    def _reverse_items(self) -> None:
+        count = self.list_widget.count()
+        if count < 2:
+            return
+        sync_counts = len(self._page_counts) == len(self.file_paths)
+        cur_row = self.list_widget.currentRow()
+        items = [self.list_widget.takeItem(0) for _ in range(count)]
+        for it in reversed(items):
+            self.list_widget.addItem(it)
+        self.file_paths.reverse()
+        if sync_counts:
+            self._page_counts.reverse()
+        if 0 <= cur_row < count:
+            self.list_widget.setCurrentRow(count - 1 - cur_row)
+        self._sync_action_buttons()
+
+    def _clear_all(self) -> None:
+        self.list_widget.clear()
+        self.file_paths.clear()
+        self._page_counts.clear()
+        self._update_summary()
+        self._sync_action_buttons()
+
+    def _sync_action_buttons(self) -> None:
+        row = self.list_widget.currentRow()
+        count = self.list_widget.count()
+        self.btn_up.setEnabled(row > 0)
+        self.btn_down.setEnabled(0 <= row < count - 1)
+        self.btn_reverse.setEnabled(count >= 2)
+        self.btn_rm.setEnabled(0 <= row < count)
+        self.btn_clear.setEnabled(count > 0)
+
+    def _update_summary(self) -> None:
+        inc_cur = bool(self.chk_include_current and self.chk_include_current.isChecked())
+        docs = len(self.file_paths) + (1 if inc_cur else 0)
+        total_bytes = 0
+        for p in self.file_paths:
+            try:
+                total_bytes += os.path.getsize(p)
+            except OSError:
+                pass
+        size_suffix = f" • {self._format_file_size(total_bytes)}" if total_bytes > 0 else ""
+        if len(self._page_counts) == len(self.file_paths):
+            extra_pages = sum(self._page_counts)
+            cur_pages = (self._current_page_count or 0) if inc_cur else 0
+            total_pages = extra_pages + cur_pages
+            if docs == 0:
+                self.lbl_summary.setText("Add one or more PDF files to combine.")
+            elif inc_cur and self._current_page_count is None:
+                self.lbl_summary.setText(
+                    f"Ready to merge current document + {len(self.file_paths)} file(s) ({extra_pages} added page(s)){size_suffix}."
+                )
+            else:
+                self.lbl_summary.setText(
+                    f"Ready to merge {docs} document(s) ({total_pages} total page(s)){size_suffix}."
+                )
+        else:
+            self.lbl_summary.setText(f"Ready to merge {docs} document(s){size_suffix}.")
+
+    def _validate_and_accept(self) -> None:
+        has_current = bool(self.chk_include_current and self.chk_include_current.isChecked())
+        if not has_current and not self.file_paths:
+            QMessageBox.warning(self, "Combine PDFs", "Please include or add at least one PDF document to merge.")
+            return
+        self.accept()
+
+
+class ProtectDialog(QDialog):
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setWindowTitle("Encrypt PDF (AES-256)")
+        form = QFormLayout(self)
+
+        self.pw1 = QLineEdit()
+        self.pw1.setEchoMode(QLineEdit.Password)
+        self.pw2 = QLineEdit()
+        self.pw2.setEchoMode(QLineEdit.Password)
+        self.chk_show_pw = QCheckBox("Show passwords")
+        self.chk_show_pw.toggled.connect(self._toggle_password_visibility)
+        self.lbl_match_status = QLabel()
+        self.lbl_match_status.setStyleSheet("font-size: 11px;")
+        self.lbl_strength = QLabel()
+        self.lbl_strength.setStyleSheet("font-size: 11px;")
+        self.pw1.textChanged.connect(self._update_match_status)
+        self.pw2.textChanged.connect(self._update_match_status)
+        self.allow_print = QCheckBox("Allow high-resolution printing")
+        self.allow_print.setChecked(True)
+        self.allow_copy = QCheckBox("Allow copying text and graphics")
+        self.allow_copy.setChecked(True)
+
+        form.addRow("Password:", self.pw1)
+        form.addRow("Confirm Password:", self.pw2)
+        form.addRow(self.chk_show_pw)
+        form.addRow(self.lbl_strength)
+        form.addRow(self.lbl_match_status)
+        form.addRow(self.allow_print)
+        form.addRow(self.allow_copy)
+        self._update_match_status()
+
+        form.addRow(_make_ok_cancel_buttons(self._validate, self.reject, "Encrypt & Save"))
+
+    def _toggle_password_visibility(self, visible: bool) -> None:
+        mode = QLineEdit.Normal if visible else QLineEdit.Password
+        self.pw1.setEchoMode(mode)
+        self.pw2.setEchoMode(mode)
+
+    @staticmethod
+    def _password_strength(pw: str) -> tuple[str, str]:
+        if not pw or not pw.strip():
+            return ("", "")
+        score = 0
+        if len(pw) >= 8:
+            score += 1
+        if len(pw) >= 12:
+            score += 1
+        if any(ch.islower() for ch in pw) and any(ch.isupper() for ch in pw):
+            score += 1
+        if any(ch.isdigit() for ch in pw):
+            score += 1
+        if any(not ch.isalnum() for ch in pw):
+            score += 1
+        if score >= 4:
+            return ("Strong", "#16a34a")
+        if score >= 2:
+            return ("Fair", "#d97706")
+        return ("Weak", "#dc2626")
+
+    def _update_match_status(self) -> None:
+        p1, p2 = self.pw1.text(), self.pw2.text()
+        strength_lbl, strength_col = self._password_strength(p1)
+        if strength_lbl:
+            self.lbl_strength.setStyleSheet(f"font-size: 11px; color: {strength_col};")
+            self.lbl_strength.setText(f"Strength: {strength_lbl}")
+        else:
+            self.lbl_strength.setStyleSheet("font-size: 11px;")
+            self.lbl_strength.setText("")
+        if not p1:
+            self.lbl_match_status.setStyleSheet("font-size: 11px;")
+            self.lbl_match_status.setText("Enter a password to protect this PDF.")
+        elif not p1.strip():
+            self.lbl_match_status.setStyleSheet("font-size: 11px; color: #dc2626;")
+            self.lbl_match_status.setText("Password cannot be blank spaces.")
+        elif not p2:
+            self.lbl_match_status.setStyleSheet("font-size: 11px;")
+            self.lbl_match_status.setText("Confirm your password.")
+        elif p1 != p2:
+            self.lbl_match_status.setStyleSheet("font-size: 11px; color: #dc2626;")
+            self.lbl_match_status.setText("Passwords do not match.")
+        else:
+            self.lbl_match_status.setStyleSheet("font-size: 11px; color: #16a34a;")
+            self.lbl_match_status.setText("Passwords match.")
+
+    def _validate(self) -> None:
+        if not self.pw1.text().strip():
+            QMessageBox.warning(self, "Encrypt PDF", "Please enter a password.")
+            return
+        if self.pw1.text() != self.pw2.text():
+            QMessageBox.warning(self, "Encrypt PDF", "Passwords do not match.")
+            return
+        self.accept()
+
+
+class MetadataDialog(QDialog):
+    def __init__(self, meta: dict | None, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setWindowTitle("Document Properties")
+        self.resize(420, 310)
+        safe_meta = meta if isinstance(meta, dict) else {}
+        form = QFormLayout(self)
+
+        self.title = QLineEdit(str(safe_meta.get("title") or ""))
+        self.author = QLineEdit(str(safe_meta.get("author") or ""))
+        self.subject = QLineEdit(str(safe_meta.get("subject") or ""))
+        self.keywords = QLineEdit(str(safe_meta.get("keywords") or ""))
+        self._orig_values = (
+            self.title.text(),
+            self.author.text(),
+            self.subject.text(),
+            self.keywords.text(),
+        )
+        pages = QLabel(str(safe_meta.get("pageCount") or 0))
+        self.lbl_creator = QLabel(str(safe_meta.get("creator") or "").strip() or "—")
+        self.lbl_producer = QLabel(str(safe_meta.get("producer") or "").strip() or "—")
+        for lbl in (self.lbl_creator, self.lbl_producer):
+            lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            lbl.setWordWrap(True)
+
+        self.lbl_changes = QLabel()
+        self.lbl_changes.setStyleSheet("font-size: 11px; color: #64748b;")
+        for edit in (self.title, self.author, self.subject, self.keywords):
+            edit.textChanged.connect(self._update_changes_status)
+
+        form.addRow("Title:", self.title)
+        form.addRow("Author:", self.author)
+        form.addRow("Subject:", self.subject)
+        form.addRow("Keywords:", self.keywords)
+        form.addRow("Page Count:", pages)
+        form.addRow("Creator:", self.lbl_creator)
+        form.addRow("Producer:", self.lbl_producer)
+        form.addRow(self.lbl_changes)
+
+        btns = _make_ok_cancel_buttons(self.accept, self.reject)
+        self.btn_reset = QPushButton("Reset Changes")
+        self.btn_reset.setToolTip("Restore metadata fields to their originally opened values")
+        self.btn_reset.clicked.connect(self._reset_fields)
+        btns.addButton(self.btn_reset, QDialogButtonBox.ResetRole)
+        self.btn_clear = QPushButton("Clear All Fields")
+        self.btn_clear.setToolTip("Clear Title, Author, Subject, and Keywords")
+        self.btn_clear.clicked.connect(self._clear_fields)
+        btns.addButton(self.btn_clear, QDialogButtonBox.ResetRole)
+        form.addRow(btns)
+        self._update_changes_status()
+
+    def _update_changes_status(self) -> None:
+        cur = (
+            self.title.text(),
+            self.author.text(),
+            self.subject.text(),
+            self.keywords.text(),
+        )
+        changed = sum(1 for a, b in zip(self._orig_values, cur) if a != b)
+        self.btn_reset.setEnabled(changed > 0)
+        if changed == 0:
+            self.lbl_changes.setStyleSheet("font-size: 11px; color: #64748b;")
+            self.lbl_changes.setText("No changes")
+        else:
+            fld = "field" if changed == 1 else "fields"
+            self.lbl_changes.setStyleSheet("font-size: 11px; color: #d97706;")
+            self.lbl_changes.setText(f"{changed} {fld} modified")
+
+    def _reset_fields(self) -> None:
+        title, author, subject, keywords = self._orig_values
+        self.title.setText(title)
+        self.author.setText(author)
+        self.subject.setText(subject)
+        self.keywords.setText(keywords)
+
+    def _clear_fields(self) -> None:
+        self.title.clear()
+        self.author.clear()
+        self.subject.clear()
+        self.keywords.clear()
+
+
+class _RichFormatToolbar(QWidget):
+    """Shared rich-text formatting toolbar bound to a QTextEdit."""
+
+    def __init__(
+        self,
+        editor: QTextEdit,
+        parent: QWidget | None = None,
+        *,
+        default_size: int = 12,
+        show_strike: bool = False,
+        show_list: bool = False,
+    ):
+        super().__init__(parent)
+        self.editor = editor
+        self._default_size = default_size
+        self._syncing = False
+        bar = QHBoxLayout(self)
+        bar.setContentsMargins(0, 0, 0, 0)
+        bar.setSpacing(4)
+
+        self.font_combo = QComboBox()
+        self.font_combo.addItems(available_ui_fonts())
+        self.font_combo.setMaxVisibleItems(16)
+        self.font_combo.setFocusPolicy(Qt.NoFocus)
+        self.font_combo.currentTextChanged.connect(self._set_font_family)
+
+        self.btn_bold = QPushButton("B")
+        self.btn_bold.setCheckable(True)
+        self.btn_bold.setStyleSheet("font-weight:bold;")
+        self.btn_bold.setToolTip("Bold")
+        self.btn_bold.clicked.connect(self._toggle_bold)
+
+        self.btn_italic = QPushButton("I")
+        self.btn_italic.setCheckable(True)
+        self.btn_italic.setStyleSheet("font-style:italic;")
+        self.btn_italic.setToolTip("Italic")
+        self.btn_italic.clicked.connect(self._toggle_italic)
+
+        self.btn_under = QPushButton("U")
+        self.btn_under.setCheckable(True)
+        self.btn_under.setStyleSheet("text-decoration:underline;")
+        self.btn_under.setToolTip("Underline")
+        self.btn_under.clicked.connect(self._toggle_under)
+
+        self.btn_strike = QPushButton("S")
+        self.btn_strike.setCheckable(True)
+        self.btn_strike.setStyleSheet("text-decoration:line-through;")
+        self.btn_strike.setToolTip("Strikethrough")
+        self.btn_strike.clicked.connect(self._toggle_strike)
+
+        self.size_spin = QSpinBox()
+        self.size_spin.setRange(8, 72)
+        self.size_spin.setValue(default_size)
+        self.size_spin.setToolTip("Font Size (pt)")
+        self.size_spin.valueChanged.connect(self._set_size)
+
+        self.btn_col = QPushButton("Text Color")
+        self.btn_col.setToolTip("Text Color")
+        self.btn_col.clicked.connect(self._pick_color)
+
+        self.btn_clear = QPushButton("Tₓ")
+        self.btn_clear.setToolTip("Clear Formatting")
+        self.btn_clear.clicked.connect(self._clear_formatting)
+
+        self.btn_align_l = QPushButton("L")
+        self.btn_align_l.setCheckable(True)
+        self.btn_align_l.setToolTip("Align Left")
+        self.btn_align_l.clicked.connect(lambda: self.editor.setAlignment(Qt.AlignLeft))
+        self.btn_align_c = QPushButton("C")
+        self.btn_align_c.setCheckable(True)
+        self.btn_align_c.setToolTip("Align Center")
+        self.btn_align_c.clicked.connect(lambda: self.editor.setAlignment(Qt.AlignHCenter))
+        self.btn_align_r = QPushButton("R")
+        self.btn_align_r.setCheckable(True)
+        self.btn_align_r.setToolTip("Align Right")
+        self.btn_align_r.clicked.connect(lambda: self.editor.setAlignment(Qt.AlignRight))
+        self.btn_align_j = QPushButton("J")
+        self.btn_align_j.setCheckable(True)
+        self.btn_align_j.setToolTip("Justify")
+        self.btn_align_j.clicked.connect(lambda: self.editor.setAlignment(Qt.AlignJustify))
+
+        self.btn_list = QPushButton("• List")
+        self.btn_list.setCheckable(True)
+        self.btn_list.setToolTip("Toggle Bullet List")
+        self.btn_list.clicked.connect(lambda chk: self._toggle_list_style(QTextListFormat.ListDisc, chk))
+
+        self.btn_olist = QPushButton("1. List")
+        self.btn_olist.setCheckable(True)
+        self.btn_olist.setToolTip("Toggle Numbered List")
+        self.btn_olist.clicked.connect(lambda chk: self._toggle_list_style(QTextListFormat.ListDecimal, chk))
+
+        widgets: list[QWidget] = [
+            self.font_combo,
+            self.btn_bold,
+            self.btn_italic,
+            self.btn_under,
+        ]
+        if show_strike:
+            widgets.append(self.btn_strike)
+        else:
+            self.btn_strike.hide()
+        widgets.extend(
+            [
+                self.size_spin,
+                self.btn_col,
+                self.btn_clear,
+                self.btn_align_l,
+                self.btn_align_c,
+                self.btn_align_r,
+                self.btn_align_j,
+            ]
+        )
+        if show_list:
+            widgets.extend([self.btn_list, self.btn_olist])
+        else:
+            self.btn_list.hide()
+            self.btn_olist.hide()
+
+        for w in widgets:
+            bar.addWidget(w)
+        bar.addStretch()
+
+        self.editor.currentCharFormatChanged.connect(self.sync_from_editor)
+        self.editor.cursorPositionChanged.connect(self.sync_from_editor)
+        self.sync_from_editor()
+
+    def _set_font_family(self, family: str) -> None:
+        if not self._syncing and family:
+            self.editor.setFontFamily(family)
+
+    def _toggle_bold(self, checked: bool) -> None:
+        if not self._syncing:
+            self.editor.setFontWeight(QFont.Bold if checked else QFont.Normal)
+
+    def _toggle_italic(self, checked: bool) -> None:
+        if not self._syncing:
+            self.editor.setFontItalic(checked)
+
+    def _toggle_under(self, checked: bool) -> None:
+        if not self._syncing:
+            self.editor.setFontUnderline(checked)
+
+    def _toggle_strike(self, checked: bool) -> None:
+        if not self._syncing:
+            fmt = self.editor.currentCharFormat()
+            fmt.setFontStrikeOut(checked)
+            self.editor.mergeCurrentCharFormat(fmt)
+
+    def _set_size(self, sz: int) -> None:
+        if not self._syncing:
+            self.editor.setFontPointSize(float(sz))
+
+    def _pick_color(self) -> None:
+        initial = self.editor.textColor()
+        if not initial.isValid():
+            initial = QColor("#000000")
+        c = QColorDialog.getColor(initial, self, "Text Color")
+        if c.isValid():
+            self.editor.setTextColor(c)
+
+    def _clear_formatting(self) -> None:
+        cur = self.editor.textCursor()
+        if not cur.hasSelection():
+            cur.select(QTextCursor.BlockUnderCursor)
+        fmt = QTextCharFormat()
+        fmt.setFontPointSize(float(self._default_size))
+        fmt.setFontWeight(QFont.Normal)
+        fmt.setFontItalic(False)
+        fmt.setFontUnderline(False)
+        fmt.setFontStrikeOut(False)
+        fmt.setForeground(self.editor.palette().text())
+        cur.mergeCharFormat(fmt)
+        self.sync_from_editor()
+
+    def _toggle_list_style(self, style: QTextListFormat.Style, checked: bool) -> None:
+        if self._syncing:
+            return
+        cur = self.editor.textCursor()
+        if checked:
+            cur.createList(style)
+        elif cur.currentList() is not None:
+            cur.currentList().remove(cur.block())
+            bf = cur.blockFormat()
+            bf.setObjectIndex(-1)
+            bf.setIndent(0)
+            cur.setBlockFormat(bf)
+        self.sync_from_editor()
+
+    def sync_from_editor(self, *_args) -> None:
+        self._syncing = True
+        try:
+            fmt = self.editor.currentCharFormat()
+            fams = fmt.fontFamilies()
+            fam = fams[0] if fams else fmt.font().family()
+            idx = self.font_combo.findText(fam, Qt.MatchFixedString)
+            if idx >= 0:
+                self.font_combo.setCurrentIndex(idx)
+            pt = fmt.fontPointSize()
+            if pt >= 8:
+                self.size_spin.setValue(int(round(pt)))
+            self.btn_bold.setChecked(fmt.fontWeight() >= QFont.Bold)
+            self.btn_italic.setChecked(fmt.fontItalic())
+            self.btn_under.setChecked(fmt.fontUnderline())
+            self.btn_strike.setChecked(fmt.fontStrikeOut())
+            cur_list = self.editor.textCursor().currentList()
+            cur_style = cur_list.format().style() if cur_list is not None else None
+            self.btn_list.setChecked(cur_style == QTextListFormat.ListDisc)
+            self.btn_olist.setChecked(cur_style == QTextListFormat.ListDecimal)
+            al = self.editor.alignment()
+            self.btn_align_c.setChecked(bool(al & Qt.AlignHCenter))
+            self.btn_align_r.setChecked(bool(al & Qt.AlignRight))
+            self.btn_align_j.setChecked(bool(al & Qt.AlignJustify))
+            self.btn_align_l.setChecked(not (al & (Qt.AlignHCenter | Qt.AlignRight | Qt.AlignJustify)))
+        finally:
+            self._syncing = False
+
+
+def _format_text_stats(plain: str) -> str:
+    words = len(plain.split())
+    chars = len(plain)
+    w_lbl = "word" if words == 1 else "words"
+    c_lbl = "character" if chars == 1 else "characters"
+    return f"{words} {w_lbl} • {chars} {c_lbl}"
+
+
+class StickyNoteDialog(QDialog):
+    """Theme-aware rich-text Sticky Note editor with color, author, and lock controls."""
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        editing: bool = False,
+        text: str = "",
+        html: str = "",
+        author: str = "Personal PDF Suite",
+        color_hex: str = "#facc15",
+        locked: bool = False,
+    ):
+        super().__init__(parent)
+        self.setWindowTitle("Edit Sticky Note" if editing else "Add Sticky Note")
+        self.resize(540, 360)
+        self.color_hex = color_hex or "#facc15"
+
+        root = QVBoxLayout(self)
+
+        meta_row = QHBoxLayout()
+        meta_row.addWidget(QLabel("Author:"))
+        self.author_input = QLineEdit(author or "Personal PDF Suite")
+        meta_row.addWidget(self.author_input, stretch=1)
+        meta_row.addWidget(QLabel("Note Color:"))
+        self.btn_note_color = QPushButton()
+        _style_color_swatch_btn(self.btn_note_color, self.color_hex)
+        self.btn_note_color.clicked.connect(self._pick_note_color)
+        meta_row.addWidget(self.btn_note_color)
+        self.chk_locked = QCheckBox("Lock position and content")
+        self.chk_locked.setChecked(bool(locked))
+        self.chk_locked.toggled.connect(self._sync_lock_state)
+        meta_row.addWidget(self.chk_locked)
+        root.addLayout(meta_row)
+
+        self.editor = QTextEdit()
+        self.editor.setPlaceholderText("Type your sticky note here...")
+        if html:
+            self.editor.setHtml(html)
+        elif text:
+            self.editor.setPlainText(text)
+        self.fmt_bar = _RichFormatToolbar(
+            self.editor, self, default_size=11, show_strike=True, show_list=True
+        )
+        root.addWidget(self.fmt_bar)
+        root.addWidget(self.editor, stretch=1)
+
+        bottom = QHBoxLayout()
+        self.lbl_stats = QLabel()
+        self.lbl_stats.setStyleSheet("font-size: 11px;")
+        bottom.addWidget(self.lbl_stats)
+        bottom.addStretch()
+        bottom.addWidget(
+            _make_ok_cancel_buttons(
+                self._validate_and_accept,
+                self.reject,
+                "Save Note" if editing else "Add Note",
+            )
+        )
+        root.addLayout(bottom)
+        self.editor.textChanged.connect(lambda: self.lbl_stats.setText(_format_text_stats(self.editor.toPlainText())))
+        self.lbl_stats.setText(_format_text_stats(self.editor.toPlainText()))
+        QShortcut(QKeySequence("Ctrl+Return"), self, activated=self._validate_and_accept)
+        QShortcut(QKeySequence("Ctrl+Enter"), self, activated=self._validate_and_accept)
+        self._sync_lock_state(bool(locked))
+        self.editor.setFocus()
+
+    def _pick_note_color(self) -> None:
+        c = QColorDialog.getColor(_safe_qcolor(self.color_hex), self, "Sticky Note Color")
+        if c.isValid():
+            self.color_hex = c.name()
+            _style_color_swatch_btn(self.btn_note_color, self.color_hex)
+
+    def _sync_lock_state(self, locked: bool) -> None:
+        self.editor.setReadOnly(locked)
+        self.fmt_bar.setEnabled(not locked)
+        self.author_input.setEnabled(not locked)
+        self.btn_note_color.setEnabled(not locked)
+
+    def _validate_and_accept(self) -> None:
+        if not self.note_plain_text():
+            QMessageBox.warning(self, "Sticky Note", "Please enter note text.")
+            return
+        self.accept()
+
+    def note_plain_text(self) -> str:
+        return self.editor.toPlainText().strip()
+
+    def note_html(self) -> str:
+        return self.editor.toHtml()
+
+
+class WordFlowDialog(QDialog):
+    """Continuous MS-Word-like rich document editor producing multi-page vector PDF via MuPDF Story."""
+
+    def __init__(
+        self,
+        initial_html: str,
+        parent: QWidget | None = None,
+        image_resources: dict[str, bytes] | None = None,
+    ):
+        super().__init__(parent)
+        self.setWindowTitle("Word-Flow Document Editor (Continuous Multi-Page Reflow)")
+        self.resize(860, 680)
+        root = QVBoxLayout(self)
+
+        self.editor = QTextEdit()
+        self.editor.setFont(QFont("Calibri", 12))
+        self.editor.setStyleSheet(
+            "background-color: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px;"
+        )
+        if image_resources:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QTextDocument
+
+            qdoc = self.editor.document()
+            for img_name, raw_bytes in image_resources.items():
+                qimg = QImage.fromData(raw_bytes)
+                if not qimg.isNull():
+                    qdoc.addResource(QTextDocument.ImageResource, QUrl(img_name), qimg)
+        self.editor.setHtml(initial_html)
+        self._baseline_qt_html = self.editor.toHtml()
+
+        self.fmt_bar = _RichFormatToolbar(
+            self.editor, self, default_size=12, show_strike=True, show_list=True
+        )
+        self.font_combo = self.fmt_bar.font_combo
+        self.btn_bold = self.fmt_bar.btn_bold
+        self.btn_italic = self.fmt_bar.btn_italic
+        self.btn_under = self.fmt_bar.btn_under
+        self.btn_strike = self.fmt_bar.btn_strike
+        self.btn_list = self.fmt_bar.btn_list
+        self.btn_olist = self.fmt_bar.btn_olist
+        self.size_spin = self.fmt_bar.size_spin
+        self.btn_col = self.fmt_bar.btn_col
+        self.btn_align_l = self.fmt_bar.btn_align_l
+        self.btn_align_c = self.fmt_bar.btn_align_c
+        self.btn_align_r = self.fmt_bar.btn_align_r
+        self.btn_align_j = self.fmt_bar.btn_align_j
+
+        root.addWidget(self.fmt_bar)
+        root.addWidget(self.editor, stretch=1)
+        bottom = QHBoxLayout()
+        self.lbl_stats = QLabel()
+        self.lbl_stats.setStyleSheet("font-size: 11px;")
+        bottom.addWidget(self.lbl_stats)
+        bottom.addStretch()
+        bottom.addWidget(_make_ok_cancel_buttons(self.accept, self.reject, "Apply to Document (Vector PDF)"))
+        root.addLayout(bottom)
+        self.editor.textChanged.connect(self._update_stats)
+        self._update_stats()
+        QShortcut(QKeySequence("Ctrl+Return"), self, activated=self.accept)
+        QShortcut(QKeySequence("Ctrl+Enter"), self, activated=self.accept)
+
+    def _update_stats(self) -> None:
+        self.lbl_stats.setText(_format_text_stats(self.editor.toPlainText()))
+
+    def get_baseline_html(self) -> str:
+        return self._baseline_qt_html
+
+    def get_html(self) -> str:
+        return self.editor.toHtml()
+
+
+class PdfPrintDialog(QDialog):
+    """Native Qt Print Preview & Print Dialog bypassing Windows 11 legacy PrintDlgEx limitations."""
+
+    PDF_FILE_OPTION = "Save as PDF File..."
+
+    def __init__(
+        self,
+        pdf_bytes: bytes,
+        current_page_zero: int = 0,
+        doc_name: str = "document.pdf",
+        parent: QWidget | None = None,
+    ):
+        super().__init__(parent)
+        self.setWindowTitle("Print Document")
+        self.resize(920, 640)
+        self._doc: pymupdf.Document | None = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+        self._total_pages = len(self._doc)
+        self._current_page_zero = max(0, min(current_page_zero, max(0, self._total_pages - 1)))
+        self._doc_name = doc_name
+        self.used_system_dialog = False
+
+        if sys.platform == "win32":
+            try:
+                import ctypes
+
+                ctypes.windll.ole32.OleInitialize(None)
+            except Exception:
+                pass
+
+        self.printer = QPrinter(QPrinter.HighResolution)
+        default_name = QPrinterInfo.defaultPrinterName()
+        if default_name:
+            self.printer.setPrinterName(default_name)
+
+        root = QHBoxLayout(self)
+
+        # Left: Live Print Preview
+        prev_col = QVBoxLayout()
+        pbar = QHBoxLayout()
+        self.btn_prev_p = QPushButton("◀ Prev")
+        self.btn_next_p = QPushButton("Next ▶")
+        self.lbl_prev_page = QLabel("Preview")
+        self.btn_z_out = QPushButton("−")
+        self.btn_z_fit = QPushButton("Fit")
+        self.btn_z_in = QPushButton("+")
+        for b in (self.btn_prev_p, self.btn_next_p, self.btn_z_out, self.btn_z_fit, self.btn_z_in):
+            b.setObjectName("PillBtn")
+        pbar.addWidget(self.btn_prev_p)
+        pbar.addWidget(self.btn_next_p)
+        pbar.addWidget(self.lbl_prev_page)
+        pbar.addStretch()
+        pbar.addWidget(self.btn_z_out)
+        pbar.addWidget(self.btn_z_fit)
+        pbar.addWidget(self.btn_z_in)
+        prev_col.addLayout(pbar)
+
+        self.preview = QPrintPreviewWidget(self.printer, self)
+        self.preview.paintRequested.connect(self._on_preview_paint)
+        self.preview.previewChanged.connect(self._update_preview_label)
+        prev_col.addWidget(self.preview, stretch=1)
+        root.addLayout(prev_col, stretch=1)
+
+        self.btn_prev_p.clicked.connect(lambda: self._step_preview_page(-1))
+        self.btn_next_p.clicked.connect(lambda: self._step_preview_page(1))
+        self.btn_z_out.clicked.connect(lambda: self.preview.zoomOut(1.2))
+        self.btn_z_in.clicked.connect(lambda: self.preview.zoomIn(1.2))
+        self.btn_z_fit.clicked.connect(self.preview.fitInView)
+
+        # Right: Print Settings
+        ctrl_wrap = QWidget()
+        ctrl_wrap.setFixedWidth(290)
+        cv = QVBoxLayout(ctrl_wrap)
+
+        grp_printer = QGroupBox("Printer")
+        fp = QFormLayout(grp_printer)
+        self.printer_combo = QComboBox()
+        names = [p.printerName() for p in QPrinterInfo.availablePrinters() if p.printerName()]
+        for n in names:
+            self.printer_combo.addItem(n)
+        self.printer_combo.addItem(self.PDF_FILE_OPTION)
+        if default_name and default_name in names:
+            self.printer_combo.setCurrentText(default_name)
+        fp.addRow("Destination:", self.printer_combo)
+        self.copies_spin = QSpinBox()
+        self.copies_spin.setRange(1, 99)
+        self.copies_spin.setValue(1)
+        fp.addRow("Copies:", self.copies_spin)
+        cv.addWidget(grp_printer)
+
+        grp_pages = QGroupBox("Pages")
+        vp = QVBoxLayout(grp_pages)
+        self.rb_all = QRadioButton(f"All Pages (1–{self._total_pages})")
+        self.rb_current = QRadioButton(f"Current Page ({self._current_page_zero + 1})")
+        self.rb_custom = QRadioButton("Custom Range:")
+        self.rb_all.setChecked(True)
+        self.range_input = QLineEdit(f"1-{self._total_pages}" if self._total_pages > 1 else "1")
+        self.range_input.setPlaceholderText("e.g. 1-3, 5")
+        self.range_input.setEnabled(False)
+        self.rb_custom.toggled.connect(self.range_input.setEnabled)
+        for rb in (self.rb_all, self.rb_current, self.rb_custom):
+            rb.toggled.connect(self._refresh_preview)
+            vp.addWidget(rb)
+        self.range_input.textChanged.connect(self._refresh_preview)
+        vp.addWidget(self.range_input)
+        self.lbl_range_status = QLabel()
+        self.lbl_range_status.setWordWrap(True)
+        vp.addWidget(self.lbl_range_status)
+        cv.addWidget(grp_pages)
+
+        grp_layout = QGroupBox("Layout")
+        fl = QFormLayout(grp_layout)
+        self.orient_combo = QComboBox()
+        self.orient_combo.addItems(["Auto (Match Page)", "Portrait", "Landscape"])
+        self.orient_combo.currentIndexChanged.connect(self._refresh_preview)
+        self.fit_check = QCheckBox("Fit to printable page")
+        self.fit_check.setChecked(True)
+        self.fit_check.toggled.connect(self._refresh_preview)
+        fl.addRow("Orientation:", self.orient_combo)
+        fl.addRow(self.fit_check)
+        cv.addWidget(grp_layout)
+
+        cv.addStretch()
+
+        self.btn_print = QPushButton("Print")
+        self.btn_print.setObjectName("PrimaryBtn")
+        self.btn_print.setMinimumHeight(34)
+        self.btn_print.clicked.connect(self._on_print_clicked)
+        self.btn_sys = QPushButton("System Print Dialog...")
+        self.btn_sys.setObjectName("PillBtn")
+        self.btn_sys.clicked.connect(self._on_system_dialog)
+        self.btn_cancel = QPushButton("Cancel")
+        self.btn_cancel.clicked.connect(self.reject)
+        cv.addWidget(self.btn_print)
+        cv.addWidget(self.btn_sys)
+        cv.addWidget(self.btn_cancel)
+        root.addWidget(ctrl_wrap)
+
+        self._update_range_status()
+        self._update_preview_label()
+
+    def _step_preview_page(self, delta: int) -> None:
+        cnt = max(1, self.preview.pageCount())
+        nxt = max(1, min(cnt, self.preview.currentPage() + delta))
+        self.preview.setCurrentPage(nxt)
+        self._update_preview_label()
+
+    def _update_preview_label(self) -> None:
+        cnt = max(1, self.preview.pageCount())
+        cur = max(1, min(cnt, self.preview.currentPage()))
+        self.lbl_prev_page.setText(f"Page {cur} / {cnt}")
+        self.btn_prev_p.setEnabled(cur > 1)
+        self.btn_next_p.setEnabled(cur < cnt)
+
+    def _update_range_status(self) -> None:
+        if self._total_pages <= 0:
+            self.lbl_range_status.setStyleSheet("font-size: 11px;")
+            self.lbl_range_status.setText("")
+            return
+        if self.rb_current.isChecked():
+            self.lbl_range_status.setStyleSheet("font-size: 11px;")
+            self.lbl_range_status.setText(
+                f"Selected page {self._current_page_zero + 1} of {self._total_pages}."
+            )
+            return
+        if self.rb_custom.isChecked():
+            txt = self.range_input.text().strip()
+            if not txt:
+                self.lbl_range_status.setStyleSheet("font-size: 11px;")
+                self.lbl_range_status.setText(f"Enter page numbers/ranges (1-{self._total_pages}).")
+                return
+            try:
+                raw_ranges = parse_page_ranges(txt, self._total_pages)
+                raw_count = sum(e - s + 1 for s, e in raw_ranges)
+                indices = self._resolve_custom_indices()
+            except ValueError as err:
+                self.lbl_range_status.setStyleSheet("font-size: 11px; color: #dc2626;")
+                self.lbl_range_status.setText(str(err))
+                return
+            dups = raw_count - len(indices)
+            self.lbl_range_status.setStyleSheet("font-size: 11px; color: #16a34a;")
+            if dups > 0:
+                self.lbl_range_status.setText(f"Selected {len(indices)} page(s) ({dups} duplicate(s) ignored).")
+            else:
+                self.lbl_range_status.setText(f"Selected {len(indices)} page(s).")
+            return
+        self.lbl_range_status.setStyleSheet("font-size: 11px;")
+        self.lbl_range_status.setText(f"All {self._total_pages} page(s) selected.")
+
+    def _refresh_preview(self, *_args) -> None:
+        self._update_range_status()
+        indices = self._safe_page_indices()
+        if indices:
+            self._apply_orientation_to_printer(self.printer, indices[0])
+        self.preview.updatePreview()
+        self._update_preview_label()
+
+    def _safe_page_indices(self) -> list[int]:
+        if self._total_pages <= 0:
+            return []
+        if self.rb_current.isChecked():
+            return [self._current_page_zero]
+        if self.rb_custom.isChecked():
+            try:
+                return self._resolve_custom_indices()
+            except ValueError:
+                return [self._current_page_zero]
+        return list(range(self._total_pages))
+
+    def _resolve_custom_indices(self) -> list[int]:
+        ranges = parse_page_ranges(self.range_input.text(), self._total_pages)
+        out: list[int] = []
+        seen: set[int] = set()
+        for s, e in ranges:
+            for idx in range(s - 1, e):
+                if idx not in seen:
+                    seen.add(idx)
+                    out.append(idx)
+        return out
+
+    def selected_page_indices(self) -> list[int]:
+        if self._total_pages <= 0:
+            return []
+        if self.rb_current.isChecked():
+            return [self._current_page_zero]
+        if self.rb_custom.isChecked():
+            return self._resolve_custom_indices()
+        return list(range(self._total_pages))
+
+    def _apply_orientation_to_printer(self, printer: QPrinter, page_idx: int) -> None:
+        mode = self.orient_combo.currentText()
+        if mode == "Landscape":
+            printer.setPageOrientation(QPageLayout.Landscape)
+        elif mode == "Portrait":
+            printer.setPageOrientation(QPageLayout.Portrait)
+        elif self._doc is not None and 0 <= page_idx < len(self._doc):
+            r = self._doc[page_idx].rect
+            printer.setPageOrientation(QPageLayout.Landscape if r.width > r.height else QPageLayout.Portrait)
+
+    def _on_preview_paint(self, printer: QPrinter) -> None:
+        if self._doc is None:
+            return
+        self.render_to_printer(printer, indices=self._safe_page_indices(), preview_dpi=120)
+
+    def render_to_printer(
+        self,
+        printer: QPrinter,
+        indices: list[int] | None = None,
+        preview_dpi: int | None = None,
+    ) -> None:
+        if self._doc is None:
+            return
+        pages = indices if indices is not None else self.selected_page_indices()
+        if not pages:
+            return
+        self._apply_orientation_to_printer(printer, pages[0])
+        painter = QPainter()
+        if not painter.begin(printer):
+            raise RuntimeError("Unable to start print job on the selected printer.")
+        try:
+            dpi = preview_dpi if preview_dpi is not None else min(300, max(150, int(printer.resolution() or 200)))
+            fit = self.fit_check.isChecked()
+            for out_i, p_idx in enumerate(pages):
+                page = self._doc[p_idx]
+                if out_i > 0:
+                    self._apply_orientation_to_printer(printer, p_idx)
+                    printer.newPage()
+                page_rect = printer.pageRect(QPrinter.DevicePixel)
+                pix = page.get_pixmap(dpi=dpi, alpha=False)
+                img = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888).copy()
+                if fit:
+                    ratio = min(
+                        float(page_rect.width()) / max(1.0, float(img.width())),
+                        float(page_rect.height()) / max(1.0, float(img.height())),
+                    )
+                else:
+                    ratio = float(printer.resolution() or dpi) / float(dpi)
+                target_w = max(1.0, float(img.width()) * ratio)
+                target_h = max(1.0, float(img.height()) * ratio)
+                dx = max(0.0, (float(page_rect.width()) - target_w) / 2.0)
+                dy = max(0.0, (float(page_rect.height()) - target_h) / 2.0)
+                painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+                painter.drawImage(QRectF(dx, dy, target_w, target_h), img)
+        finally:
+            painter.end()
+
+    def _on_print_clicked(self) -> None:
+        try:
+            indices = self.selected_page_indices()
+        except ValueError as err:
+            QMessageBox.warning(self, "Invalid Page Range", str(err))
+            return
+        if not indices:
+            QMessageBox.warning(self, "Print Document", "No pages selected to print.")
+            return
+        dest = self.printer_combo.currentText()
+        if dest == self.PDF_FILE_OPTION:
+            base = _clean_pdf_stem(self._doc_name)
+            out_path, _ = QFileDialog.getSaveFileName(
+                self, "Save Print Output as PDF", f"{base}_printed.pdf", "PDF Files (*.pdf)"
+            )
+            if not out_path:
+                return
+            if not out_path.lower().endswith(".pdf"):
+                out_path += ".pdf"
+            self.printer.setOutputFormat(QPrinter.PdfFormat)
+            self.printer.setOutputFileName(out_path)
+        else:
+            self.printer.setOutputFormat(QPrinter.NativeFormat)
+            self.printer.setOutputFileName("")
+            self.printer.setPrinterName(dest)
+        self.printer.setCopyCount(self.copies_spin.value())
+        self.accept()
+
+    def _on_system_dialog(self) -> None:
+        try:
+            self.selected_page_indices()
+        except ValueError as err:
+            QMessageBox.warning(self, "Invalid Page Range", str(err))
+            return
+        dlg = QPrintDialog(self.printer, self)
+        if dlg.exec():
+            if (
+                self.printer.printRange() == QPrinter.PageRange
+                and self.printer.fromPage() > 0
+                and self.printer.toPage() >= self.printer.fromPage()
+            ):
+                s = max(1, min(self._total_pages, self.printer.fromPage()))
+                e = max(s, min(self._total_pages, self.printer.toPage()))
+                self.rb_custom.setChecked(True)
+                self.range_input.setText(f"{s}-{e}")
+            elif self.printer.printRange() == QPrinter.CurrentPage:
+                self.rb_current.setChecked(True)
+            elif self.printer.printRange() == QPrinter.AllPages:
+                self.rb_all.setChecked(True)
+            self.copies_spin.setValue(max(1, int(self.printer.copyCount())))
+            self.used_system_dialog = True
+            self.accept()
+
+    def close_doc(self) -> None:
+        if self._doc is not None:
+            self._doc.close()
+            self._doc = None
+
+    def done(self, result: int) -> None:
+        if result == QDialog.Rejected:
+            self.close_doc()
+        super().done(result)
+
+
+class FindReplaceDialog(QDialog):
+    """Interactive vector Find & Replace dialog operating cleanly on PDF TextBlocks."""
+
+    findNextRequested = Signal(str, bool, bool)
+    findPrevRequested = Signal(str, bool, bool)
+    replaceNextRequested = Signal(str, str, bool, bool)
+    replaceAllRequested = Signal(str, str, bool, bool)
+
+    def __init__(self, initial_query: str = "", parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setWindowTitle("Find & Replace (Vector Text)")
+        self.resize(480, 190)
+
+        form = QFormLayout(self)
+        self.find_input = QLineEdit(initial_query)
+        self.find_input.setPlaceholderText("Find text...")
+        self.replace_input = QLineEdit()
+        self.replace_input.setPlaceholderText("Replace with...")
+        form.addRow("Find:", self.find_input)
+        form.addRow("Replace:", self.replace_input)
+
+        opts = QHBoxLayout()
+        self.chk_case = QCheckBox("Case sensitive")
+        self.chk_word = QCheckBox("Whole words")
+        opts.addWidget(self.chk_case)
+        opts.addWidget(self.chk_word)
+        opts.addStretch()
+        form.addRow("", opts)
+
+        self.lbl_status = QLabel("")
+        self.lbl_status.setStyleSheet("color: #64748b; font-size: 11.5px;")
+        form.addRow(self.lbl_status)
+
+        btn_row = QHBoxLayout()
+        self.btn_find_prev = QPushButton("Find Prev")
+        self.btn_find_prev.setToolTip("Find Previous (Shift+F3)")
+        self.btn_find = QPushButton("Find Next")
+        self.btn_find.setToolTip("Find Next (F3)")
+        self.btn_replace = QPushButton("Replace")
+        self.btn_replace_all = QPushButton("Replace All")
+        self.btn_replace_all.setObjectName("PrimaryBtn")
+        self.btn_swap = QPushButton("Swap")
+        self.btn_swap.setToolTip("Swap Find and Replace fields")
+        self.btn_clear = QPushButton("Clear")
+        self.btn_clear.setToolTip("Clear Find and Replace fields")
+        self.btn_close = QPushButton("Close")
+        for b in (
+            self.btn_find_prev,
+            self.btn_find,
+            self.btn_replace,
+            self.btn_replace_all,
+            self.btn_swap,
+            self.btn_clear,
+            self.btn_close,
+        ):
+            btn_row.addWidget(b)
+        form.addRow(btn_row)
+
+        self.btn_find_prev.clicked.connect(
+            lambda: self.findPrevRequested.emit(
+                self.find_input.text(), self.chk_case.isChecked(), self.chk_word.isChecked()
+            )
+        )
+        self.btn_find.clicked.connect(
+            lambda: self.findNextRequested.emit(
+                self.find_input.text(), self.chk_case.isChecked(), self.chk_word.isChecked()
+            )
+        )
+        self.btn_replace.clicked.connect(
+            lambda: self.replaceNextRequested.emit(
+                self.find_input.text(),
+                self.replace_input.text(),
+                self.chk_case.isChecked(),
+                self.chk_word.isChecked(),
+            )
+        )
+        self.btn_replace_all.clicked.connect(
+            lambda: self.replaceAllRequested.emit(
+                self.find_input.text(),
+                self.replace_input.text(),
+                self.chk_case.isChecked(),
+                self.chk_word.isChecked(),
+            )
+        )
+        self.btn_swap.clicked.connect(self._swap_inputs)
+        self.btn_clear.clicked.connect(self._clear_inputs)
+        self.btn_close.clicked.connect(self.close)
+        self.find_input.textChanged.connect(self._on_inputs_changed)
+        self.replace_input.textChanged.connect(self._sync_action_buttons)
+        self.chk_case.toggled.connect(lambda _chk: self.lbl_status.setText(""))
+        self.chk_word.toggled.connect(lambda _chk: self.lbl_status.setText(""))
+        self._sync_action_buttons()
+        self.find_input.returnPressed.connect(self.btn_find.click)
+        self.replace_input.returnPressed.connect(self.btn_replace.click)
+        QShortcut(QKeySequence("F3"), self, activated=self.btn_find.click)
+        QShortcut(
+            QKeySequence("Shift+F3"),
+            self,
+            activated=lambda: self.findPrevRequested.emit(
+                self.find_input.text(), self.chk_case.isChecked(), self.chk_word.isChecked()
+            ),
+        )
+        QShortcut(
+            QKeySequence("Ctrl+F"),
+            self,
+            activated=lambda: (self.find_input.setFocus(), self.find_input.selectAll()),
+        )
+        QShortcut(
+            QKeySequence("Ctrl+H"),
+            self,
+            activated=lambda: (self.replace_input.setFocus(), self.replace_input.selectAll()),
+        )
+
+    def _on_inputs_changed(self, _text: str = "") -> None:
+        self.lbl_status.setText("")
+        self._sync_action_buttons()
+
+    def _sync_action_buttons(self, _text: str = "") -> None:
+        has_any = bool(self.find_input.text() or self.replace_input.text())
+        self.btn_swap.setEnabled(has_any)
+        self.btn_clear.setEnabled(has_any)
+
+    def _swap_inputs(self) -> None:
+        find_txt = self.find_input.text()
+        repl_txt = self.replace_input.text()
+        self.find_input.setText(repl_txt)
+        self.replace_input.setText(find_txt)
+        self.lbl_status.setText("")
+        self.find_input.setFocus()
+
+    def _clear_inputs(self) -> None:
+        self.find_input.clear()
+        self.replace_input.clear()
+        self.lbl_status.setText("")
+        self.find_input.setFocus()
