@@ -15,7 +15,7 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 
 ## Module Map
 - `app/__init__.py` — package metadata (`Personal PDF Suite — Linux Edition`).
-- `app/main.py` — Qt6 entry point (`MainWindow` launch when UI is ported, `--version` / headless probe today).
+- `app/main.py` — Qt6 entry point launching `MainWindow(initial_file=...)`, plus `--version` / `--check` headless probes.
 - `app/core/models.py` — dataclasses (`RectTuple`, `TextBlock`, `TextEditOp`, `InkStroke`, `ShapeItem`, `TextMarkup`, `StickyNote`, `FloatingTextBox`, `StampItem`, `WhiteoutBox`, `RedactionBox`, `SearchHit`).
 - `app/core/ligatures.py` — `heal_pdf_text` (broken ToUnicode CMap & ligature repair; preserves literal `?`).
 - `app/core/fonts.py` — Linux `fontconfig` (`fc-list`) & directory font discovery, Windows-to-Linux alias mapping (`Calibri -> Carlito/Liberation Sans`, `Cambria -> Caladea/Liberation Serif`, etc.), MuPDF CSS `@font-face` archive builder, `repair_pdf_tounicode_cmaps`.
@@ -23,11 +23,14 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 - `app/core/document_ops.py` — split, merge, organize (`PageOp`), watermark, Bates OCG, metadata, AES-256 encrypt, flatten forms, export image/text, `write_bytes_atomic`.
 - `app/core/platform_paths.py` — Linux XDG Base Directory helpers (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`).
 - `app/core/pdf_engine.py` — `PDFDocumentEngine` preview/cache, RGB/RGBA & thumbnail render, healed search, TOC clamping, links, forms, snapshots, text block extraction, vector in-place edit/reflow, find/replace, overlay burn-in, permanent redactions, `create_sample_pdf_bytes`, Word-Flow helpers (`WordFlowDocument`, `build_word_flow_document`, `plan_word_flow_edits`, `build_pdf_from_word_flow_html`).
-- `app/ui/` — *(in progress, M3–M5)* ported `theme.py` (light/dark QSS + `ACCENT_PRESETS`), `icons.py` (HiDPI SVG icon cache, `make_icon`, `make_eraser_cursor`), `floating_bar.py` (`FloatingFormatBar`), `text_editor.py` (`InPlaceTextEditor`), `sidebar.py` (`SidebarPanel` Pages/Outline/Notes), and `ribbon.py` (`RibbonHeader`, `SelectionPropertiesBar`, `RibbonGroup`, `LeftToolsRail`); remaining widgets (`main_window.py`, `page_widget.py`, `dialogs.py`) queued for LNX-007..008.
+- `app/ui/` — *(in progress, M3–M5)* ported `theme.py` (light/dark QSS + `ACCENT_PRESETS`), `icons.py` (HiDPI SVG icon cache, `make_icon`, `make_eraser_cursor`), `floating_bar.py` (`FloatingFormatBar`), `text_editor.py` (`InPlaceTextEditor`), `sidebar.py` (`SidebarPanel` Pages/Outline/Notes), `ribbon.py` (`RibbonHeader`, `SelectionPropertiesBar`, `RibbonGroup`, `LeftToolsRail`), `page_widget.py` (`PDFPageWidget`), `main_window.py` (`MainWindow`, `DocumentTab`), and base-phase `dialogs.py` (vendored for imports; Linux adaptation pending LNX-008).
+- `assets/` — non-personal chevron SVGs + `app-icon.png` / `app-icon.svg` window icon.
 - `assets/icons/` — non-personal chevron SVG assets (`chevron-{down,up}-{light,dark}.svg`) referenced by `theme.py`.
 - `tests/test_core_engine.py` — unit tests for `models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths` using **programmatically generated synthetic fixtures with Indian names**.
 - `tests/test_pdf_engine.py` — unit tests for `PDFDocumentEngine` read, render, search, TOC, links, forms, encryption, snapshots, text edits, reflow, find/replace, burn-in, redactions, and Word-Flow helpers.
 - `tests/test_ui_theme_icons.py` — headless tests for `theme.py` stylesheets and `icons.py` rendering/cache.
+- `tests/test_ui_widgets.py` — headless tests for `floating_bar.py`, `text_editor.py`, `sidebar.py`, and `ribbon.py`.
+- `tests/test_gui_window.py` — headless tests for `MainWindow`/`DocumentTab`, `PDFPageWidget`, and `app.main` launch (generated fixtures only).
 
 ## Non-Negotiable Rules
 1. **Small commits always**: One logical fix, feature, doc, or test per commit (`feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, `test(scope): ...`, `chore(scope): ...`). Never bundle unrelated modules into one commit.
