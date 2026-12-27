@@ -41,10 +41,12 @@ def main(argv: list[str] | None = None) -> int:
 
     from app.ui.main_window import MainWindow
 
-    QApplication.setHighDpiScaleFactorRoundingPolicy(
-        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
-    )
-    qt_app = QApplication(sys.argv)
+    qt_app = QApplication.instance()
+    if qt_app is None:
+        QApplication.setHighDpiScaleFactorRoundingPolicy(
+            Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+        )
+        qt_app = QApplication(sys.argv)
     qt_app.setApplicationName("Personal PDF Suite")
     qt_app.setOrganizationName("Personal")
 

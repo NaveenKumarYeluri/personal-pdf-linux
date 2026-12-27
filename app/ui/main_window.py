@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (
 
 from app.core.document_ops import (
     PageOp,
+    _clean_pdf_stem,
     encrypt_pdf_aes256,
     export_page_image,
     extract_clean_text,
@@ -3065,12 +3066,7 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _document_stem(name: str) -> str:
         """Return a safe filename stem for export defaults."""
-        clean = (name or "").strip()
-        if clean.lower().endswith(".pdf"):
-            clean = clean[:-4]
-        else:
-            clean = os.path.splitext(clean)[0]
-        return clean.strip() or "document"
+        return _clean_pdf_stem(name)
 
     @staticmethod
     def _ensure_file_suffix(
