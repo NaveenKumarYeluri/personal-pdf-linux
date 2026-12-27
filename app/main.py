@@ -1,4 +1,4 @@
-"""Application entry point bootstrap for Personal PDF Suite (Linux Edition)."""
+"""Application entry point for Personal PDF Suite (Linux Edition)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Verify MuPDF, Qt6, and font discovery readiness without opening a GUI window.",
     )
-    parser.add_argument("file", nargs="?", help="Optional PDF path to open (GUI lands in M3).")
+    parser.add_argument("file", nargs="?", help="Optional PDF path to open at startup.")
     return parser
 
 
@@ -36,11 +36,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{APP_NAME} v{__version__} | {mupdf_info} | PySide6 ready | fonts={font_count}")
         return 0
 
-    print(
-        f"{APP_NAME} v{__version__}: core modules are ready. "
-        "The Qt6 MainWindow UI is scheduled for Milestone M3 (see docs/MILESTONES.md)."
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+
+    from app.ui.main_window import MainWindow
+
+    QApplication.setHighDpiScaleFactorRoundingPolicy(
+        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
-    return 0
+    qt_app = QApplication(sys.argv)
+    qt_app.setApplicationName("Personal PDF Suite")
+    qt_app.setOrganizationName("Personal")
+
+    win = MainWindow(initial_file=args.file)
+    win.show()
+    return qt_app.exec()
 
 
 if __name__ == "__main__":
