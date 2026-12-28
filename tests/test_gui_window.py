@@ -877,4 +877,5 @@ class TestEntryPoint:
         win = created[0]
         assert win.tabs.count() == 1
         assert win.tabs.tabText(0) == "Kabir Sample.pdf"
+        assert QApplication.instance().desktopFileName() == "personal-pdf-suite"
         win.close()

@@ -49,6 +49,7 @@ def main(argv: list[str] | None = None) -> int:
         qt_app = QApplication(sys.argv)
     qt_app.setApplicationName("Personal PDF Suite")
     qt_app.setOrganizationName("Personal")
+    qt_app.setDesktopFileName("personal-pdf-suite")
 
     win = MainWindow(initial_file=args.file)
     win.show()

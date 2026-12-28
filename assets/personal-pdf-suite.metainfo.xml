@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>personal-pdf-suite.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Personal PDF Suite</name>
+  <summary>View, edit, annotate, and organize PDF documents offline</summary>
+  <description>
+    <p>
+      Personal PDF Suite is a native Linux desktop PDF viewer and editor built with
+      PySide6 (Qt 6) and PyMuPDF. It runs completely offline with no accounts,
+      telemetry, or network access required.
+    </p>
+    <p>Key features include:</p>
+    <ul>
+      <li>Continuous high-DPI viewing with zoom, rotation, tabs, search, and bookmarks</li>
+      <li>True vector in-place text editing, Word-Flow reflow, and permanent redaction</li>
+      <li>Ink, highlighter, shapes, text markup, sticky notes, stamps, watermarks, and signatures</li>
+      <li>Page organizer, split, merge, Bates numbering, AES-256 encryption, and metadata editing</li>
+      <li>Native CUPS printing with live preview and "Save as PDF File..." export</li>
+      <li>Linux fontconfig discovery with open-source font aliases for Windows PDFs</li>
+    </ul>
+  </description>
+  <developer>
+    <name>Personal PDF Suite Contributors</name>
+  </developer>
+  <launchable type="desktop-id">personal-pdf-suite.desktop</launchable>
+  <provides>
+    <binary>personal-pdf-suite</binary>
+  </provides>
+  <url type="homepage">https://github.com/NaveenKumarYeluri/personal-pdf-linux</url>
+  <categories>
+    <category>Office</category>
+    <category>Graphics</category>
+    <category>Viewer</category>
+  </categories>
+  <keywords>
+    <keyword>PDF</keyword>
+    <keyword>viewer</keyword>
+    <keyword>editor</keyword>
+    <keyword>annotate</keyword>
+    <keyword>sign</keyword>
+    <keyword>organize</keyword>
+    <keyword>split</keyword>
+    <keyword>merge</keyword>
+    <keyword>watermark</keyword>
+    <keyword>redact</keyword>
+  </keywords>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-28">
+      <description>
+        <p>Initial Linux edition with full base-phase feature parity and offline packaging.</p>
+      </description>
+    </release>
+  </releases>
+</component>

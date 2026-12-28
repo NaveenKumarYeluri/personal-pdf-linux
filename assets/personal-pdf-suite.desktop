@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Personal PDF Suite
+GenericName=PDF Viewer and Editor
+Comment=View, edit, annotate, print, and organize PDF documents offline
+Exec=personal-pdf-suite %F
+TryExec=personal-pdf-suite
+Icon=personal-pdf-suite
+Terminal=false
+Categories=Office;Graphics;Viewer;
+Keywords=PDF;viewer;editor;annotate;sign;organize;split;merge;watermark;redact;
+MimeType=application/pdf;
+StartupNotify=true
+StartupWMClass=personal-pdf-suite
