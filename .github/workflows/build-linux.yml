@@ -1,4 +1,4 @@
-name: Build & Test Arch Linux Application
+name: Build, Test & Package Arch Linux Application
 
 on:
   push:
@@ -17,10 +17,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install Arch Linux Qt6, MuPDF, Fontconfig & Xvfb packages
+      - name: Install Arch Linux Qt6, MuPDF, Fontconfig, Xvfb & Packaging Tools
         run: |
           pacman -Syu --noconfirm --needed \
+            base-devel \
+            shadow \
+            curl \
+            squashfs-tools \
+            desktop-file-utils \
+            appstream \
             python \
+            python-pip \
             pyside6 \
             python-pymupdf \
             python-pillow \
@@ -36,6 +43,17 @@ jobs:
             ttf-caladea
           fc-cache -f
 
+      - name: Validate Desktop Entry, AppStream Metadata & Shell Scripts
+        run: |
+          desktop-file-validate assets/personal-pdf-suite.desktop
+          appstreamcli validate --no-net \
+            --override=cid-desktopapp-is-not-rdns=pedantic \
+            assets/personal-pdf-suite.metainfo.xml
+          sh -n packaging/AppRun
+          sh -n packaging/appimage-launcher.sh
+          sh -n packaging/launcher.sh
+          bash -n PKGBUILD
+
       - name: Syntax & Environment Smoke Check
         run: |
           python -m compileall -q app tests
@@ -47,3 +65,76 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           xvfb-run -a pytest -o faulthandler_timeout=30 -v
+
+      - name: Build Linux PyInstaller Onedir Bundle
+        run: |
+          python -m venv --system-site-packages /tmp/pyinstaller-venv
+          /tmp/pyinstaller-venv/bin/python -m pip install --upgrade pip pyinstaller
+          /tmp/pyinstaller-venv/bin/pyinstaller --noconfirm --clean personal-pdf-suite.spec
+          QT_QPA_PLATFORM=offscreen dist/personal-pdf-suite/personal-pdf-suite --version
+          QT_QPA_PLATFORM=offscreen dist/personal-pdf-suite/personal-pdf-suite --check
+
+      - name: Build Portable AppImage
+        run: |
+          APPDIR="$GITHUB_WORKSPACE/dist-linux/Personal-PDF-Suite.AppDir"
+          rm -rf "$APPDIR"
+          install -d \
+            "$APPDIR/usr/bin" \
+            "$APPDIR/usr/lib/personal-pdf-suite" \
+            "$APPDIR/usr/share/applications" \
+            "$APPDIR/usr/share/metainfo" \
+            "$APPDIR/usr/share/icons/hicolor/512x512/apps" \
+            "$APPDIR/usr/share/icons/hicolor/scalable/apps"
+          cp -a dist/personal-pdf-suite/. "$APPDIR/usr/lib/personal-pdf-suite/"
+          install -Dm755 packaging/AppRun "$APPDIR/AppRun"
+          install -Dm755 packaging/appimage-launcher.sh "$APPDIR/usr/bin/personal-pdf-suite"
+          install -Dm644 assets/personal-pdf-suite.desktop \
+            "$APPDIR/usr/share/applications/personal-pdf-suite.desktop"
+          install -Dm644 assets/personal-pdf-suite.metainfo.xml \
+            "$APPDIR/usr/share/metainfo/personal-pdf-suite.metainfo.xml"
+          install -Dm644 assets/personal-pdf-suite.png \
+            "$APPDIR/usr/share/icons/hicolor/512x512/apps/personal-pdf-suite.png"
+          install -Dm644 assets/personal-pdf-suite.svg \
+            "$APPDIR/usr/share/icons/hicolor/scalable/apps/personal-pdf-suite.svg"
+          ln -s usr/share/applications/personal-pdf-suite.desktop \
+            "$APPDIR/personal-pdf-suite.desktop"
+          ln -s usr/share/icons/hicolor/512x512/apps/personal-pdf-suite.png \
+            "$APPDIR/personal-pdf-suite.png"
+          ln -s usr/share/icons/hicolor/scalable/apps/personal-pdf-suite.svg \
+            "$APPDIR/personal-pdf-suite.svg"
+
+          curl -fL --retry 3 -o /tmp/appimagetool-x86_64.AppImage \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool-x86_64.AppImage
+          mkdir -p /tmp/appimagetool-extract
+          (cd /tmp/appimagetool-extract && \
+            /tmp/appimagetool-x86_64.AppImage --appimage-extract >/dev/null)
+          APP_VERSION="$(python -c 'from app import __version__; print(__version__)')"
+          ARCH=x86_64 VERSION="$APP_VERSION" \
+            /tmp/appimagetool-extract/squashfs-root/AppRun \
+            --no-appstream "$APPDIR" \
+            dist-linux/Personal-PDF-Suite-Linux-x86_64.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen \
+            dist-linux/Personal-PDF-Suite-Linux-x86_64.AppImage --version
+
+      - name: Build Arch Linux Package (PKGBUILD)
+        run: |
+          useradd -m builduser
+          chown -R builduser:builduser "$GITHUB_WORKSPACE"
+          su -s /bin/bash builduser -c \
+            "cd '$GITHUB_WORKSPACE' && PKGDEST='$GITHUB_WORKSPACE/dist-linux' makepkg --nodeps --noconfirm"
+          ls -lh dist-linux/personal-pdf-suite-*.pkg.tar.zst
+
+      - name: Upload Portable AppImage Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Personal-PDF-Suite-Linux-AppImage
+          path: dist-linux/*.AppImage
+          if-no-files-found: error
+
+      - name: Upload Arch Linux Package Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Personal-PDF-Suite-Arch-Linux-Package
+          path: dist-linux/*.pkg.tar.zst
+          if-no-files-found: error
