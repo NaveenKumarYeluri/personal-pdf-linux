@@ -24,8 +24,11 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 - `app/core/platform_paths.py` — Linux XDG Base Directory helpers (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`).
 - `app/core/pdf_engine.py` — `PDFDocumentEngine` preview/cache, RGB/RGBA & thumbnail render, healed search, TOC clamping, links, forms, snapshots, text block extraction, vector in-place edit/reflow, find/replace, overlay burn-in, permanent redactions, `create_sample_pdf_bytes`, Word-Flow helpers (`WordFlowDocument`, `build_word_flow_document`, `plan_word_flow_edits`, `build_pdf_from_word_flow_html`).
 - `app/ui/` — *(base phase ported; Phase 2 M5+ queued)* `theme.py` (light/dark QSS + `ACCENT_PRESETS`), `icons.py` (HiDPI SVG icon cache, `make_icon`, `make_eraser_cursor`), `floating_bar.py` (`FloatingFormatBar`), `text_editor.py` (`InPlaceTextEditor`), `sidebar.py` (`SidebarPanel` Pages/Outline/Notes), `ribbon.py` (`RibbonHeader`, `SelectionPropertiesBar`, `RibbonGroup`, `LeftToolsRail`), `page_widget.py` (`PDFPageWidget`), `main_window.py` (`MainWindow`, `DocumentTab`), and `dialogs.py` (14 base dialogs with Linux font fallbacks, FEAT-041 extract count, WIN-BUG-043 split guard, CUPS-ready `PdfPrintDialog` without Windows `OleInitialize`).
-- `assets/` — non-personal chevron SVGs + `app-icon.png` / `app-icon.svg` window icon.
+- `assets/` — non-personal chevron SVGs + `app-icon.png` / `app-icon.svg` window icon; `personal-pdf-suite.desktop`, `personal-pdf-suite.metainfo.xml` (AppStream), and `personal-pdf-suite.{png,svg}` install icons.
 - `assets/icons/` — non-personal chevron SVG assets (`chevron-{down,up}-{light,dark}.svg`) referenced by `theme.py`.
+- `personal-pdf-suite.spec` — PyInstaller onedir spec (assets + PyMuPDF data, hidden imports, excludes).
+- `packaging/` — `AppRun` (AppImage entry point), `appimage-launcher.sh` (AppDir `usr/bin` wrapper), `launcher.sh` (Arch `/usr/bin/personal-pdf-suite` wrapper).
+- `PKGBUILD` — Arch Linux package (`0.1.0`, MIT) installing sources under `/usr/lib/personal-pdf-suite`, launcher, desktop entry, AppStream metadata, and hicolor icons.
 - `tests/test_core_engine.py` — unit tests for `models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths` using **programmatically generated synthetic fixtures with Indian names**.
 - `tests/test_pdf_engine.py` — unit tests for `PDFDocumentEngine` read, render, search, TOC, links, forms, encryption, snapshots, text edits, reflow, find/replace, burn-in, redactions, and Word-Flow helpers.
 - `tests/test_ui_theme_icons.py` — headless tests for `theme.py` stylesheets and `icons.py` rendering/cache.
@@ -50,6 +53,7 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 - Offscreen GUI test: `QT_QPA_PLATFORM=offscreen pytest -o faulthandler_timeout=15 -v`
 - Syntax check: `python -m compileall -q app tests`
 - Smoke probe: `python -m app.main --check`
+- Packaging metadata validation: `desktop-file-validate assets/personal-pdf-suite.desktop`, `appstreamcli validate --no-net --override=cid-desktopapp-is-not-rdns=pedantic assets/personal-pdf-suite.metainfo.xml`, `sh -n packaging/* && bash -n PKGBUILD`
 - Git check: `git status --short && git log -n 10 --oneline`
 
 ## Hard Invariants (Carried Over from Windows Edition)

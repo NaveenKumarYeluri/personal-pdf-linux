@@ -42,9 +42,13 @@ Finish full parity with the base Windows desktop application first, using Linux-
   - **WIN-BUG-043** (`app/ui/dialogs.py`): guard `SplitDialog.__init__` `total_pages` against `bool`, negative, and non-integer values.
   - Port headless `xvfb` tests: `tests/test_gui_app.py` and `tests/test_text_editing_and_reflow.py` (generated fixtures only — never real PDFs or `Sign.jpg`).
   - *(Win: `71cd250`; M4 guards `e3f6b82`, `88e945a`, `421f956`, `8ec69b4`, `389aa2c`, `f9886f1`, `046bd7b`, `2548a59`, `1acb517`; `629cd21` WIN-BUG-043; `2c63f33` color swatch fallback)* — `43aed9c` (FEAT-040 ribbon + widget tests), `4cff12d` (FEAT-041), `fb240a5` (WIN-BUG-043), `0f03799` (dialogs Linux fonts/CUPS), `00ee5b8` (synthetic PDF fixture + 29 text/reflow tests), `346aa29` (222 headless GUI tests)
-- [ ] **LNX-009** *(M5 — Packaging)* Add `assets/personal-pdf-suite.desktop`, icon PNG/SVG, AppStream metadata, Linux PyInstaller spec, and GitHub Actions (`archlinux:latest`) build steps for **both** `.AppImage` and Arch Linux `PKGBUILD` (`.pkg.tar.zst`).
+- [x] **LNX-009** *(M5 — Packaging)* Add `assets/personal-pdf-suite.desktop`, icon PNG/SVG, AppStream metadata, Linux PyInstaller spec, and GitHub Actions (`archlinux:latest`) build steps for **both** `.AppImage` and Arch Linux `PKGBUILD` (`.pkg.tar.zst`).
+  - `assets/personal-pdf-suite.desktop`, `assets/personal-pdf-suite.metainfo.xml` (AppStream `0.1.0`), `assets/personal-pdf-suite.{png,svg}`, and `QApplication.setDesktopFileName("personal-pdf-suite")` (`a68b5b0`).
+  - `personal-pdf-suite.spec` onedir PyInstaller build + `packaging/AppRun`, `packaging/appimage-launcher.sh`, `packaging/launcher.sh` (`efbe485`).
+  - `PKGBUILD` (`0.1.0`, MIT) install rules for `/usr/lib/personal-pdf-suite`, launcher, desktop entry, AppStream metadata, and hicolor icons (`7beda65`).
+  - CI workflow validates metadata/scripts, builds PyInstaller + `Personal-PDF-Suite-Linux-x86_64.AppImage`, builds `.pkg.tar.zst` via `makepkg` as non-root, and uploads both artifacts with `actions/upload-artifact@v7` (`e72e8f9`).
 
-**Phase 1 Exit Criteria:** 100% parity with Windows `488fa0a`, headless `xvfb-run pytest` green, and both `.AppImage` and `.pkg.tar.zst` built via GitHub Actions.
+**Phase 1 Exit Criteria:** 100% parity with Windows `488fa0a`, headless `xvfb-run pytest` green, and both `.AppImage` and `.pkg.tar.zst` built via GitHub Actions. *(All base-phase source, tests, and packaging workflow are complete locally as of `e72e8f9`; release artifact verification happens on GitHub Actions.)*
 
 ---
 
