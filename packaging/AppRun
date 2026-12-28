@@ -1,0 +1,10 @@
+#!/bin/sh
+# AppImage entry point: configure bundled data paths and launch the PyInstaller binary.
+set -eu
+
+HERE="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+export PATH="$HERE/usr/bin:$PATH"
+if [ -d "$HERE/usr/share" ]; then
+    export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+fi
+exec "$HERE/usr/lib/personal-pdf-suite/personal-pdf-suite" "$@"
