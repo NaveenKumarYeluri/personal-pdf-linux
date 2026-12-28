@@ -1061,6 +1061,11 @@ class MainWindow(QMainWindow):
         tab.two_up = self.two_up_view
         tab.cover_page = self.two_up_cover_page
         tab.invert_pages = self.invert_pages
+        if self.default_zoom_mode == "100%":
+            tab.zoom_mode = "custom"
+            tab.zoom = 1.0
+        else:
+            tab.zoom_mode = self.default_zoom_mode
         tab.verticalScrollBar().valueChanged.connect(lambda _v, t=tab: self._on_scroll(t))
         self.welcome_widget.hide()
         self.doc_stack.show()
@@ -1073,7 +1078,7 @@ class MainWindow(QMainWindow):
         self._rebuild_tab_pages(tab)
         self.sidebar.set_engine(engine, 0)
         self.ribbon.update_page_info(0, engine.page_count, self._page_label_for(engine, 0))
-        self.ribbon.set_zoom_label(tab.zoom_mode)
+        self.ribbon.set_zoom_label("100%" if tab.zoom_mode == "custom" else tab.zoom_mode)
         self._update_search_label(tab)
         if file_path:
             self._record_recent_file(file_path)
@@ -3439,6 +3444,8 @@ class MainWindow(QMainWindow):
         if label in ("Fit Width", "Fit Page"):
             tab.zoom_mode = label
             display_label = label
+            self.default_zoom_mode = label
+            QSettings("Personal", "Personal PDF Suite").setValue("zoomMode", label)
         elif label.endswith("%"):
             try:
                 pct = int(label[:-1].strip())
@@ -3447,6 +3454,9 @@ class MainWindow(QMainWindow):
             tab.zoom_mode = "custom"
             tab.zoom = max(0.25, min(4.0, pct / 100.0))
             display_label = f"{int(round(tab.zoom * 100))}%"
+            if display_label == "100%":
+                self.default_zoom_mode = "100%"
+                QSettings("Personal", "Personal PDF Suite").setValue("zoomMode", "100%")
         else:
             return
         tab.refresh_all_pages(defer_render=True)
