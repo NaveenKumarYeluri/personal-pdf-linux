@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.fonts import available_ui_fonts
+from app.core.fonts import available_ui_fonts, resolve_pdf_font_name
 from app.core.models import (
     FloatingTextBox,
     InkStroke,
@@ -39,15 +39,21 @@ from app.ui.icons import make_icon
 from app.ui.theme import ACCENT_PRESETS
 
 
+def _safe_qcolor(color_hex: object) -> QColor:
+    """Return a valid QColor for a color value, falling back to black on invalid input."""
+    if isinstance(color_hex, QColor):
+        return QColor(color_hex) if color_hex.isValid() else QColor("#000000")
+    col = QColor(color_hex or "#000000") if isinstance(color_hex, str) else QColor("#000000")
+    return col if col.isValid() else QColor("#000000")
+
+
 def _make_swatch_icon(color_hex: str, size: int = 12) -> QIcon:
     pm = QPixmap(size, size)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing, True)
     p.setPen(QColor("#64748b"))
-    fill = QColor(color_hex or "#000000")
-    if not fill.isValid():
-        fill = QColor("#000000")
+    fill = _safe_qcolor(color_hex)
     p.setBrush(fill)
     p.drawRoundedRect(1, 1, size - 2, size - 2, 2.5, 2.5)
     p.end()
@@ -245,9 +251,7 @@ class SelectionPropertiesBar(QFrame):
         self.btn_color.setText(self._current_color.upper())
 
     def _pick_color(self) -> None:
-        initial = QColor(self._current_color or "#000000")
-        if not initial.isValid():
-            initial = QColor("#000000")
+        initial = _safe_qcolor(self._current_color)
         col = QColorDialog.getColor(initial, self, "Select Item Color")
         if col.isValid() and col.name().lower() != self._current_color.lower():
             self._set_color_btn(col.name())
@@ -288,7 +292,11 @@ class SelectionPropertiesBar(QFrame):
                     has_font = True
                     has_size = True
                     has_color = True
-                    idx = self.font_combo.findText(getattr(item, "font_family", "Arial"), Qt.MatchFixedString)
+                    family = getattr(item, "font_family", "") or "Liberation Sans"
+                    idx = self.font_combo.findText(family, Qt.MatchFixedString)
+                    if idx < 0:
+                        resolved = resolve_pdf_font_name(family)[0]
+                        idx = self.font_combo.findText(resolved, Qt.MatchFixedString)
                     if idx >= 0:
                         self.font_combo.setCurrentIndex(idx)
                     self.size_spin.setValue(max(8, min(160, int(round(item.font_size)))))

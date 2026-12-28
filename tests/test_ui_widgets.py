@@ -1022,6 +1022,20 @@ class TestRibbonHelpers:
         center = icon.pixmap(12, 12).toImage().pixelColor(6, 6)
         assert (center.red(), center.green(), center.blue()) == (0x25, 0x63, 0xEB)
 
+    def test_safe_qcolor_handles_qcolor_and_non_string_inputs(self):
+        from PySide6.QtGui import QColor
+        from app.ui.ribbon import _safe_qcolor
+
+        assert _safe_qcolor("#2563eb").name() == "#2563eb"
+        assert _safe_qcolor("not-a-color").name() == "#000000"
+        assert _safe_qcolor("").name() == "#000000"
+        assert _safe_qcolor(None).name() == "#000000"
+        assert _safe_qcolor(123).name() == "#000000"
+        assert _safe_qcolor(QColor("#2563eb")).name() == "#2563eb"
+        invalid = QColor()
+        assert not invalid.isValid()
+        assert _safe_qcolor(invalid).name() == "#000000"
+
 
 class TestSelectionPropertiesBar:
     def test_pick_color_guards_invalid_hex(self, qtbot, monkeypatch):
@@ -1036,6 +1050,25 @@ class TestSelectionPropertiesBar:
         bar._current_color = "not-a-color"
         bar._pick_color()
         assert len(seen) == 1 and seen[0].isValid() and seen[0].name() == "#000000"
+
+    def test_sync_from_legacy_windows_font_resolves_linux_family(self, qtbot):
+        from app.core.fonts import available_ui_fonts, resolve_pdf_font_name
+
+        bar = SelectionPropertiesBar()
+        qtbot.addWidget(bar)
+        bar.show()
+        stamp = StampItem(
+            page_idx=0,
+            kind="watermark",
+            rect=(0, 0, 100, 50),
+            text="DRAFT",
+            font_family="Times New Roman",
+            font_size=40.0,
+        )
+        bar.sync_from_item(stamp)
+        expected = resolve_pdf_font_name("Times New Roman")[0]
+        assert expected in available_ui_fonts()
+        assert bar.font_combo.currentText() == expected
 
     def test_rotate_90_cw_wraps_angle(self, qtbot):
         bar = SelectionPropertiesBar()
