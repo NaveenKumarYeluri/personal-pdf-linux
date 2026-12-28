@@ -7430,3 +7430,22 @@ def test_two_up_spread_view_and_cover_page_layout(qtbot, _isolate_qsettings):
     assert tab.pages_layout.getItemPosition(tab.pages_layout.indexOf(tab.page_widgets[0])) == (0, 0, 1, 2)
     assert tab.pages_layout.getItemPosition(tab.pages_layout.indexOf(tab.page_widgets[1]))[:2] == (1, 0)
     assert tab.pages_layout.getItemPosition(tab.pages_layout.indexOf(tab.page_widgets[2]))[:2] == (1, 1)
+
+
+def test_dark_page_inverted_reading_mode_inverts_pixels(qtbot, _isolate_qsettings):
+    win = MainWindow()
+    qtbot.addWidget(win)
+    tab = win.load_sample_pdf()
+    assert tab is not None
+    pw = tab.page_widgets[0]
+    pw.refresh_render()
+    assert pw._pixmap is not None
+    normal_px = pw._pixmap.toImage().pixelColor(2, 2)
+    assert normal_px.red() > 200 and normal_px.green() > 200 and normal_px.blue() > 200
+
+    win.toggle_invert_pages()
+    assert pw.invert_pages
+    assert _isolate_qsettings["invertPages"] is True
+    pw.refresh_render()
+    inv_px = pw._pixmap.toImage().pixelColor(2, 2)
+    assert inv_px.red() < 55 and inv_px.green() < 55 and inv_px.blue() < 55
