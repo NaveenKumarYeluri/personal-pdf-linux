@@ -497,3 +497,25 @@ def test_plan_word_flow_edits_maps_edits_and_falls_back_on_image_change():
         assert plan_word_flow_edits(wf_doc.initial_html, broken_html, wf_doc) is None
     finally:
         eng.close()
+
+
+def test_engine_get_page_labels_reads_roman_and_prefix_labels():
+    doc = pymupdf.open()
+    try:
+        for _ in range(4):
+            doc.new_page()
+        doc.set_page_labels(
+            [
+                {"startpage": 0, "style": "r", "firstpagenum": 1},
+                {"startpage": 2, "prefix": "A-", "style": "D", "firstpagenum": 1},
+            ]
+        )
+        raw = doc.tobytes()
+    finally:
+        doc.close()
+
+    eng = PDFDocumentEngine(raw)
+    try:
+        assert eng.get_page_labels() == ["i", "ii", "A-1", "A-2"]
+    finally:
+        eng.close()

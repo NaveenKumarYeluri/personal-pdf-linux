@@ -407,6 +407,8 @@ class MainWindow(QMainWindow):
         self.two_up_view = self._as_bool(settings.value("twoUpView", False), False)
         self.two_up_cover_page = self._as_bool(settings.value("twoUpCoverPage", False), False)
         self.invert_pages = self._as_bool(settings.value("invertPages", False), False)
+        saved_zm = str(settings.value("zoomMode", "Fit Width") or "Fit Width")
+        self.default_zoom_mode = saved_zm if saved_zm in ("Fit Width", "Fit Page", "100%") else "Fit Width"
         saved_accent = str(settings.value("accentColor", "#ea2e3f") or "#ea2e3f")
         saved_hover = str(settings.value("accentHover", "#d22333") or "#d22333")
         self.accent_color = saved_accent if saved_accent.startswith("#") else "#ea2e3f"
@@ -1070,7 +1072,7 @@ class MainWindow(QMainWindow):
         self.doc_stack.setCurrentWidget(tab)
         self._rebuild_tab_pages(tab)
         self.sidebar.set_engine(engine, 0)
-        self.ribbon.update_page_info(0, engine.page_count)
+        self.ribbon.update_page_info(0, engine.page_count, self._page_label_for(engine, 0))
         self.ribbon.set_zoom_label(tab.zoom_mode)
         self._update_search_label(tab)
         if file_path:
@@ -1302,7 +1304,7 @@ class MainWindow(QMainWindow):
             return
         if isinstance(rect_obj, (tuple, list)) and len(rect_obj) == 4:
             tab.scroll_to_rect(page_idx, tuple(float(v) for v in rect_obj))
-            self.ribbon.update_page_info(page_idx, tab.engine.page_count)
+            self.ribbon.update_page_info(page_idx, tab.engine.page_count, self._page_label_for(tab.engine, page_idx))
             self.sidebar.set_current_page(page_idx)
         else:
             self.go_to_page(page_idx)
@@ -1405,7 +1407,9 @@ class MainWindow(QMainWindow):
 
     def _rebuild_tab_pages(self, tab: DocumentTab) -> None:
         tab.rebuild_pages(self.tool_state, self._callbacks_for(tab))
-        self.ribbon.update_page_info(tab.current_page, tab.engine.page_count)
+        self.ribbon.update_page_info(
+            tab.current_page, tab.engine.page_count, self._page_label_for(tab.engine, tab.current_page)
+        )
         if tab is self.current_tab():
             self._sync_selection_bar()
 
@@ -1422,6 +1426,11 @@ class MainWindow(QMainWindow):
                 self.doc_stack.setCurrentWidget(cur_tab)
         finally:
             self.doc_stack.blockSignals(False)
+
+    @staticmethod
+    def _page_label_for(engine: PDFDocumentEngine, page_idx: int) -> str:
+        labels = engine.get_page_labels()
+        return labels[page_idx] if 0 <= page_idx < len(labels) else ""
 
     def _on_tab_changed(self, idx: int) -> None:
         prev_tab = self.current_tab()
@@ -1454,7 +1463,9 @@ class MainWindow(QMainWindow):
             if abs(fit_z - tab.zoom) > 1e-3:
                 tab.refresh_all_pages(defer_render=False)
         self.sidebar.set_engine(tab.engine, tab.current_page, rotation=tab.rotation)
-        self.ribbon.update_page_info(tab.current_page, tab.engine.page_count)
+        self.ribbon.update_page_info(
+            tab.current_page, tab.engine.page_count, self._page_label_for(tab.engine, tab.current_page)
+        )
         self.ribbon.set_zoom_label(
             tab.zoom_mode if tab.zoom_mode in ("Fit Width", "Fit Page") else f"{int(round(tab.zoom * 100))}%"
         )
@@ -1713,7 +1724,7 @@ class MainWindow(QMainWindow):
             best = len(tab.page_widgets) - 1
         if best != tab.current_page:
             tab.current_page = best
-            self.ribbon.update_page_info(best, tab.engine.page_count)
+            self.ribbon.update_page_info(best, tab.engine.page_count, self._page_label_for(tab.engine, best))
             self.sidebar.set_current_page(best)
 
     def apply_pending_redactions(self, tab: DocumentTab | None = None, confirm: bool = True) -> int:
@@ -1769,7 +1780,7 @@ class MainWindow(QMainWindow):
             active_page.commit_active_editor()
         if tab.current_page != page_idx:
             tab.current_page = page_idx
-            self.ribbon.update_page_info(page_idx, tab.engine.page_count)
+            self.ribbon.update_page_info(page_idx, tab.engine.page_count, self._page_label_for(tab.engine, page_idx))
             self.sidebar.set_current_page(page_idx)
 
     def _get_active_editor(self) -> InPlaceTextEditor | None:
@@ -2002,7 +2013,7 @@ class MainWindow(QMainWindow):
                 tx = ty = 0.0
             if tx > 1.0 or ty > 1.0:
                 tab.scroll_to_rect(page, (tx, ty, tx + 40.0, ty + 24.0))
-                self.ribbon.update_page_info(page, tab.engine.page_count)
+                self.ribbon.update_page_info(page, tab.engine.page_count, self._page_label_for(tab.engine, page))
                 self.sidebar.set_current_page(page)
             else:
                 self.go_to_page(page)
@@ -3336,7 +3347,9 @@ class MainWindow(QMainWindow):
             self._scroll_to_search_hit(tab, tab.search_hits[next_idx])
         else:
             tab.scroll_to_rect(replaced_op.page_idx, replaced_op.target_rect)
-            self.ribbon.update_page_info(replaced_op.page_idx, tab.engine.page_count)
+            self.ribbon.update_page_info(
+                replaced_op.page_idx, tab.engine.page_count, self._page_label_for(tab.engine, replaced_op.page_idx)
+            )
             self.sidebar.set_current_page(replaced_op.page_idx)
         rem = tab.engine.count_block_matches(query, case_sensitive=case_sensitive, whole_word=whole_word)
         self._set_find_replace_status(f"Replaced {count} occurrence ({rem} remaining)")
@@ -3415,7 +3428,7 @@ class MainWindow(QMainWindow):
             return
         target = max(0, min(tab.engine.page_count - 1, page_idx))
         tab.scroll_to_page(target)
-        self.ribbon.update_page_info(target, tab.engine.page_count)
+        self.ribbon.update_page_info(target, tab.engine.page_count, self._page_label_for(tab.engine, target))
         self.sidebar.set_current_page(target)
 
     def set_zoom_mode(self, label: str) -> None:
@@ -3512,7 +3525,7 @@ class MainWindow(QMainWindow):
 
     def _scroll_to_search_hit(self, tab: DocumentTab, hit: SearchHit) -> None:
         tab.scroll_to_rect(hit.page_idx, hit.rect)
-        self.ribbon.update_page_info(hit.page_idx, tab.engine.page_count)
+        self.ribbon.update_page_info(hit.page_idx, tab.engine.page_count, self._page_label_for(tab.engine, hit.page_idx))
         self.sidebar.set_current_page(hit.page_idx)
 
     def run_search(self, query: str) -> None:
