@@ -110,6 +110,9 @@ class OrganizerDialog(QDialog):
             elif "Reset Rot." in label:
                 btn.setToolTip("Reset pending rotation deltas on selected pages (or all if none selected)")
                 self.btn_reset_rot = btn
+            elif "Extract Selected" in label:
+                self.btn_extract = btn
+                btn.setToolTip("Extract selected pages to a new PDF")
             btn.clicked.connect(slot)
             bar.addWidget(btn)
         root.addLayout(bar)
@@ -197,6 +200,12 @@ class OrganizerDialog(QDialog):
         )
         self.btn_reset_rot.setEnabled(rot_count > 0)
         self.btn_reset_rot.setText(f"⟲ Reset Rot. ({rot_count})" if rot_count > 0 else "⟲ Reset Rot.")
+        self.btn_extract.setText(f"⤓ Extract Selected ({sel})" if sel else "⤓ Extract Selected")
+        self.btn_extract.setToolTip(
+            f"Extract {sel} selected page(s) to a new PDF"
+            if sel
+            else "Extract selected pages to a new PDF"
+        )
 
     def _reverse(self) -> None:
         count = self.grid.count()
