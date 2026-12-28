@@ -6,7 +6,7 @@ pkgdesc="Offline Linux PDF viewer and editor with vector text editing, annotatio
 arch=('x86_64')
 url="https://github.com/NaveenKumarYeluri/personal-pdf-linux"
 license=('MIT')
-depends=('python' 'pyside6' 'python-pymupdf' 'python-pillow' 'python-numpy')
+depends=('python' 'pyside6' 'qt6-svg' 'python-pymupdf' 'python-pillow' 'python-numpy')
 optdepends=('cups: native printer discovery and printing'
             'xdg-utils: open external web links')
 source=()

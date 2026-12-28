@@ -29,6 +29,7 @@ jobs:
             python \
             python-pip \
             pyside6 \
+            qt6-svg \
             python-pymupdf \
             python-pillow \
             python-numpy \
@@ -69,7 +70,7 @@ jobs:
       - name: Build Linux PyInstaller Onedir Bundle
         run: |
           python -m venv --system-site-packages /tmp/pyinstaller-venv
-          /tmp/pyinstaller-venv/bin/python -m pip install --upgrade pip pyinstaller
+          /tmp/pyinstaller-venv/bin/python -m pip install --no-cache-dir --upgrade pip pyinstaller
           /tmp/pyinstaller-venv/bin/pyinstaller --noconfirm --clean personal-pdf-suite.spec
           QT_QPA_PLATFORM=offscreen dist/personal-pdf-suite/personal-pdf-suite --version
           QT_QPA_PLATFORM=offscreen dist/personal-pdf-suite/personal-pdf-suite --check
@@ -96,11 +97,11 @@ jobs:
             "$APPDIR/usr/share/icons/hicolor/512x512/apps/personal-pdf-suite.png"
           install -Dm644 assets/personal-pdf-suite.svg \
             "$APPDIR/usr/share/icons/hicolor/scalable/apps/personal-pdf-suite.svg"
-          ln -s usr/share/applications/personal-pdf-suite.desktop \
+          install -Dm644 assets/personal-pdf-suite.desktop \
             "$APPDIR/personal-pdf-suite.desktop"
-          ln -s usr/share/icons/hicolor/512x512/apps/personal-pdf-suite.png \
+          install -Dm644 assets/personal-pdf-suite.png \
             "$APPDIR/personal-pdf-suite.png"
-          ln -s usr/share/icons/hicolor/scalable/apps/personal-pdf-suite.svg \
+          install -Dm644 assets/personal-pdf-suite.svg \
             "$APPDIR/personal-pdf-suite.svg"
 
           curl -fL --retry 3 -o /tmp/appimagetool-x86_64.AppImage \
