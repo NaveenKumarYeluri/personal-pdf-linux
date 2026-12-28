@@ -3531,7 +3531,6 @@ class MainWindow(QMainWindow):
 
     def rotate_clockwise(self) -> None:
         self._rotate_view(90)
-        self._rotate_view(90)
 
     def _scroll_to_search_hit(self, tab: DocumentTab, hit: SearchHit) -> None:
         tab.scroll_to_rect(hit.page_idx, hit.rect)
