@@ -57,16 +57,17 @@ Finish full parity with the base Windows desktop application first, using Linux-
 Already implemented on Windows (`personal-pdf-windows` @ `71cd250`); port directly after Phase 1:
 
 ### LNX-010 — FM1: Navigation, Reading Modes & Command Palette
-- [ ] **MS-001** **Command Palette (`Ctrl+K`)** *(Win: `f5f89f7`)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
-  Fuzzy-search and execute any tool, mode switch, dialog, or menu command from the keyboard.
-- [ ] **MS-002** **Two-Up / Spread View Mode** *(Win: `ade280b`)* — `app/ui/main_window.py`
-  Side-by-side two-page viewing with optional Cover Page offset toggle (persisted via `QSettings` / XDG config).
-- [ ] **MS-003** **Dark-Page / Inverted Reading Mode** *(Win: `6305d1c`)* — `app/ui/page_widget.py`, `app/ui/main_window.py`
-  Toggleable page-content color inversion for night reading, independent of app UI theme.
-- [ ] **MS-004** **Logical PDF Page Labels** *(Win: `017e6dc`)* — `app/core/pdf_engine.py`, `app/ui/ribbon.py`, `app/ui/sidebar.py`
-  Parse and display logical labels (e.g., `i, ii, 1, 2, A-1`) alongside physical page numbers.
-- [ ] **MS-005** **Page Fit Mode Persistence** *(Win: `0197609`)* — `app/ui/main_window.py`
-  One-click `Fit Width`, `Fit Page`, and `Actual Size (100%)` synced across resizes and saved in XDG preferences.
+- [x] **MS-001** **Command Palette (`Ctrl+K`)** *(Win: `f5f89f7`; guard `88cf233` BUG-047)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Fuzzy-search and execute any tool, mode switch, dialog, or menu command from the keyboard. — `6c232d9`
+- [x] **MS-002** **Two-Up / Spread View Mode** *(Win: `ade280b`)* — `app/ui/main_window.py`
+  Side-by-side two-page viewing with optional Cover Page offset toggle (persisted via `QSettings` / XDG config). — `8756367`
+- [x] **MS-003** **Dark-Page / Inverted Reading Mode** *(Win: `6305d1c`)* — `app/ui/page_widget.py`, `app/ui/main_window.py`
+  Toggleable page-content color inversion for night reading, independent of app UI theme. — `2d4299e`
+- [x] **MS-004** **Logical PDF Page Labels** *(Win: `017e6dc`)* — `app/core/pdf_engine.py`, `app/ui/ribbon.py`, `app/ui/sidebar.py`
+  Parse and display logical labels (e.g., `i, ii, 1, 2, A-1`) alongside physical page numbers. — `6893de8`
+- [x] **MS-005** **Page Fit Mode Persistence** *(Win: `0197609`)* — `app/ui/main_window.py`
+  One-click `Fit Width`, `Fit Page`, and `Actual Size (100%)` synced across resizes and saved in XDG preferences. — `42d59ab`
+  - `LNX-010` complete (`6c232d9`, `8756367`, `2d4299e`, `6893de8`, `42d59ab`); duplicate rotation call fixed in `aa49884`.
 
 ### LNX-011 — FM2: Document Layers, Attachments & Safe Saving
 - [ ] **MS-006** **Layers (Optional Content / OCG) Sidebar Panel** *(Win: `40282c5`)* — `app/core/pdf_engine.py`, `app/ui/sidebar.py`
@@ -80,7 +81,7 @@ Already implemented on Windows (`personal-pdf-windows` @ `71cd250`); port direct
 - [ ] **MS-010** **Optimize / Compress PDF Dialog** *(Win: `ee96aad`)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py`
   Downsample oversized embedded images, apply deflate + `garbage=4`, and preview before/after byte size.
 
-**Phase 2 Exit Criteria:** Full parity with Windows `71cd250` (`MS-001`..`MS-010`) passing under `xvfb-run` in `archlinux:latest`.
+**Phase 2 Exit Criteria:** Full parity with Windows `71cd250` (`MS-001`..`MS-010`) passing under `xvfb-run` in `archlinux:latest`. *(Progress: `MS-001`..`MS-005` complete; `MS-006`..`MS-010` queued in `LNX-011`.)*
 
 ---
 
@@ -132,7 +133,7 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 | --- | --- | --- |
 | `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) |
 | `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009` | **Mostly Ported** (remaining: `MS-004`/`006`/`009`) |
-| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-010` | **Base Phase Ported** (`LNX-005`..`LNX-008`); Phase 2 queued (`LNX-010`..`LNX-011`) |
+| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-010` | **Base Phase + `MS-001`..`MS-005` Ported** (`LNX-005`..`LNX-010`); remaining `MS-006`..`MS-010` queued (`LNX-011`) |
 | Build & Artifacts | `windows-latest` / `.exe` | `archlinux:latest` / **Both `.AppImage` + `PKGBUILD`** |
 | Printing & Links | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF (`xdg-open`) |
 | Settings Storage | Windows Registry (`QSettings`) | `~/.config/Personal/Personal PDF Suite.conf` (XDG) |
@@ -150,6 +151,7 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 - **M4 (`LNX-008`):** `e3f6b82` (`BUG-039`), `88e945a` (`BUG-033`), `421f956` (`BUG-028`), `8ec69b4` (`BUG-025`), `389aa2c` (`BUG-037`), `f9886f1` (`BUG-007`), `046bd7b` (`BUG-001`), `2548a59` (`BUG-006`), `1acb517` (`BUG-009`), `629cd21` (`WIN-BUG-043`), `2c63f33` (invalid color fallback).
 
 ### Already Ported / Prevented Upstream Bugs
+- `6c232d9` (`88cf233` `BUG-047`) — `dialogs.py` (`CommandPaletteDialog._populate` guards non-string queries)
 - `fb240a5` (`WIN-BUG-043`), `43aed9c` (`FEAT-040`), `2c63f33` — `dialogs.py`/`ribbon.py` (SplitDialog `total_pages` guard, shared safe-color helper, font alias selection)
 - `ed85022` (`BUG-038`), `ba70058` — `ligatures.py` (non-string guard & preserve `?`)
 - `6969511` (`BUG-030`), `c875536` (`BUG-026`) — `signature.py` (non-string & threshold guards)

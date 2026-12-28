@@ -24,7 +24,7 @@ Start here depending on your role:
 - **Light checks on Arch Linux:**
 
 ```bash
-sudo pacman -S --needed python pyside6 python-pymupdf python-pillow python-numpy python-pytest python-pytest-qt fontconfig ttf-liberation ttf-dejavu noto-fonts ttf-carlito ttf-caladea
+sudo pacman -S --needed python pyside6 qt6-svg python-pymupdf python-pillow python-numpy python-pytest python-pytest-qt fontconfig ttf-liberation ttf-dejavu noto-fonts ttf-carlito ttf-caladea
 pytest -v tests/test_core_engine.py
 python -m app.main --check
 ```
