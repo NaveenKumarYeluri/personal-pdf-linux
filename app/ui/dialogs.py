@@ -7,7 +7,6 @@ import json
 import logging
 import math
 import os
-import sys
 import pymupdf
 from PySide6.QtCore import QPoint, QRectF, QSettings, QSize, Qt, Signal
 from PySide6.QtGui import (
@@ -54,7 +53,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.document_ops import PageOp, _clean_pdf_stem, format_bates_label, normalize_bates_config, parse_page_ranges
-from app.core.fonts import available_ui_fonts
+from app.core.fonts import available_ui_fonts, resolve_pdf_font_name
 from app.core.pdf_engine import PDFDocumentEngine
 from app.core.signature import extract_signature_ink_bytes, render_typed_signature_png
 
@@ -542,7 +541,7 @@ class SignatureDialog(QDialog):
         th_type.addWidget(QLabel("Style:"))
         self.type_style_combo = QComboBox()
         self.type_style_combo.addItem("Cursive Script", "script")
-        self.type_style_combo.addItem("Georgia Serif", "serif")
+        self.type_style_combo.addItem("Serif Italic", "serif")
         self.type_style_combo.addItem("Classic Italic", "classic")
         self.type_style_combo.currentIndexChanged.connect(self._on_type_style_changed)
         th_type.addWidget(self.type_style_combo)
@@ -555,7 +554,7 @@ class SignatureDialog(QDialog):
 
         self.type_preview = QLabel("Your Signature")
         self.type_preview.setAlignment(Qt.AlignCenter)
-        self.type_preview.setFont(QFont("Segoe Script", 24, QFont.Bold))
+        self.type_preview.setFont(_signature_preview_font("script"))
         self.type_preview.setStyleSheet(
             "background-color: #ffffff; color: #000000; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px;"
         )
@@ -664,16 +663,11 @@ class SignatureDialog(QDialog):
 
     def _on_type_style_changed(self, _idx: int) -> None:
         self._typed_style = str(self.type_style_combo.currentData() or "script")
-        font_map = {
-            "script": QFont("Segoe Script", 24, QFont.Bold),
-            "serif": QFont("Georgia", 24, QFont.Normal, True),
-            "classic": QFont("Times New Roman", 24, QFont.Normal, True),
-        }
-        self.type_preview.setFont(font_map.get(self._typed_style, font_map["script"]))
+        self.type_preview.setFont(_signature_preview_font(self._typed_style))
 
     def _set_ink(self, hex_col: str) -> None:
         self._ink_color_hex = hex_col
-        self.pad.pen_color = QColor(hex_col)
+        self.pad.pen_color = _safe_qcolor(hex_col)
         self.pad.update()
         self.type_preview.setStyleSheet(
             f"background-color: #ffffff; color: {hex_col}; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px;"
@@ -756,6 +750,41 @@ def _safe_qcolor(color_hex: str) -> QColor:
     return col if col.isValid() else QColor("#000000")
 
 
+def _select_font_combo(combo: QComboBox, family: str) -> None:
+    """Select a font family in a combo, resolving Windows aliases and falling back safely."""
+    wanted = family.strip() if isinstance(family, str) else ""
+    idx = combo.findText(wanted, Qt.MatchFixedString) if wanted else -1
+    if idx < 0 and wanted:
+        resolved = resolve_pdf_font_name(wanted)[0]
+        idx = combo.findText(resolved, Qt.MatchFixedString)
+    if idx < 0:
+        idx = combo.findText("Liberation Sans", Qt.MatchFixedString)
+    if idx < 0 and combo.count() > 0:
+        idx = 0
+    if idx >= 0:
+        combo.setCurrentIndex(idx)
+
+
+def _signature_preview_font(style: str) -> QFont:
+    """Return a Linux-safe QFont for the typed signature preview style."""
+    available = set(available_ui_fonts())
+    if style == "script":
+        for fam in ("Z003", "URW Chancery L", "Dancing Script"):
+            if fam in available:
+                return QFont(fam, 24, QFont.Bold)
+        for fam in ("Liberation Serif", "DejaVu Serif", "Noto Serif", "Caladea", "Liberation Sans"):
+            if fam in available:
+                return QFont(fam, 24, QFont.Bold, True)
+    if style == "classic":
+        for fam in ("Liberation Serif", "DejaVu Serif", "Noto Serif", "Caladea", "Liberation Sans"):
+            if fam in available:
+                return QFont(fam, 24, QFont.Bold, True)
+    for fam in ("Liberation Serif", "DejaVu Serif", "Noto Serif", "Caladea", "Liberation Sans"):
+        if fam in available:
+            return QFont(fam, 24, QFont.Normal, True)
+    return QFont("Liberation Serif", 24, QFont.Normal, True)
+
+
 def _style_color_swatch_btn(btn: QPushButton, color_hex: str) -> None:
     col = _safe_qcolor(color_hex)
     lum = 0.299 * col.red() + 0.587 * col.green() + 0.114 * col.blue()
@@ -800,7 +829,7 @@ class WatermarkDialog(QDialog):
         *,
         editing: bool = False,
         text: str = "CONFIDENTIAL",
-        font_family: str = "Arial",
+        font_family: str = "Liberation Sans",
         font_size: int = 48,
         angle: int = -45,
         opacity_pct: int = 25,
@@ -819,9 +848,7 @@ class WatermarkDialog(QDialog):
         fonts = available_ui_fonts()
         self.font_combo.addItems(fonts)
         self.font_combo.setMaxVisibleItems(16)
-        f_idx = self.font_combo.findText(font_family, Qt.MatchFixedString)
-        if f_idx >= 0:
-            self.font_combo.setCurrentIndex(f_idx)
+        _select_font_combo(self.font_combo, font_family)
 
         self.size = QSpinBox()
         self.size.setRange(10, 160)
@@ -914,7 +941,7 @@ class StampPropertiesDialog(QDialog):
         parent: QWidget | None = None,
         *,
         text: str = "APPROVED",
-        font_family: str = "Arial",
+        font_family: str = "Liberation Sans",
         font_size: int = 18,
         angle: int = -8,
         opacity_pct: int = 85,
@@ -934,9 +961,7 @@ class StampPropertiesDialog(QDialog):
         self.font_combo = QComboBox()
         self.font_combo.addItems(available_ui_fonts())
         self.font_combo.setMaxVisibleItems(16)
-        f_idx = self.font_combo.findText(font_family, Qt.MatchFixedString)
-        if f_idx >= 0:
-            self.font_combo.setCurrentIndex(f_idx)
+        _select_font_combo(self.font_combo, font_family)
 
         self.size = QSpinBox()
         self.size.setRange(8, 140)
@@ -2077,7 +2102,7 @@ class WordFlowDialog(QDialog):
         root = QVBoxLayout(self)
 
         self.editor = QTextEdit()
-        self.editor.setFont(QFont("Calibri", 12))
+        self.editor.setFont(QFont("Liberation Sans", 12))
         self.editor.setStyleSheet(
             "background-color: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px;"
         )
@@ -2135,7 +2160,7 @@ class WordFlowDialog(QDialog):
 
 
 class PdfPrintDialog(QDialog):
-    """Native Qt Print Preview & Print Dialog bypassing Windows 11 legacy PrintDlgEx limitations."""
+    """Native Qt Print Preview & Print Dialog using Qt6 QPrinter (CUPS on Linux)."""
 
     PDF_FILE_OPTION = "Save as PDF File..."
 
@@ -2154,14 +2179,6 @@ class PdfPrintDialog(QDialog):
         self._current_page_zero = max(0, min(current_page_zero, max(0, self._total_pages - 1)))
         self._doc_name = doc_name
         self.used_system_dialog = False
-
-        if sys.platform == "win32":
-            try:
-                import ctypes
-
-                ctypes.windll.ole32.OleInitialize(None)
-            except Exception:
-                pass
 
         self.printer = QPrinter(QPrinter.HighResolution)
         default_name = QPrinterInfo.defaultPrinterName()
