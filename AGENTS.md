@@ -23,7 +23,7 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 - `app/core/document_ops.py` — split, merge, organize (`PageOp`), watermark, Bates OCG, metadata, AES-256 encrypt, flatten forms, export image/text, `write_bytes_atomic`.
 - `app/core/platform_paths.py` — Linux XDG Base Directory helpers (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`).
 - `app/core/pdf_engine.py` — `PDFDocumentEngine` preview/cache, RGB/RGBA & thumbnail render, healed search, TOC clamping, links, forms, snapshots, text block extraction, vector in-place edit/reflow, find/replace, overlay burn-in, permanent redactions, `create_sample_pdf_bytes`, Word-Flow helpers (`WordFlowDocument`, `build_word_flow_document`, `plan_word_flow_edits`, `build_pdf_from_word_flow_html`).
-- `app/ui/` — *(in progress, M3–M5)* ported `theme.py` (light/dark QSS + `ACCENT_PRESETS`), `icons.py` (HiDPI SVG icon cache, `make_icon`, `make_eraser_cursor`), `floating_bar.py` (`FloatingFormatBar`), `text_editor.py` (`InPlaceTextEditor`), `sidebar.py` (`SidebarPanel` Pages/Outline/Notes), `ribbon.py` (`RibbonHeader`, `SelectionPropertiesBar`, `RibbonGroup`, `LeftToolsRail`), `page_widget.py` (`PDFPageWidget`), `main_window.py` (`MainWindow`, `DocumentTab`), and base-phase `dialogs.py` (vendored for imports; Linux adaptation pending LNX-008).
+- `app/ui/` — *(base phase ported; Phase 2 M5+ queued)* `theme.py` (light/dark QSS + `ACCENT_PRESETS`), `icons.py` (HiDPI SVG icon cache, `make_icon`, `make_eraser_cursor`), `floating_bar.py` (`FloatingFormatBar`), `text_editor.py` (`InPlaceTextEditor`), `sidebar.py` (`SidebarPanel` Pages/Outline/Notes), `ribbon.py` (`RibbonHeader`, `SelectionPropertiesBar`, `RibbonGroup`, `LeftToolsRail`), `page_widget.py` (`PDFPageWidget`), `main_window.py` (`MainWindow`, `DocumentTab`), and `dialogs.py` (14 base dialogs with Linux font fallbacks, FEAT-041 extract count, WIN-BUG-043 split guard, CUPS-ready `PdfPrintDialog` without Windows `OleInitialize`).
 - `assets/` — non-personal chevron SVGs + `app-icon.png` / `app-icon.svg` window icon.
 - `assets/icons/` — non-personal chevron SVG assets (`chevron-{down,up}-{light,dark}.svg`) referenced by `theme.py`.
 - `tests/test_core_engine.py` — unit tests for `models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths` using **programmatically generated synthetic fixtures with Indian names**.
@@ -31,6 +31,9 @@ Native Linux desktop PDF viewer/editor built with **Python 3.13 + PySide6 (Qt 6)
 - `tests/test_ui_theme_icons.py` — headless tests for `theme.py` stylesheets and `icons.py` rendering/cache.
 - `tests/test_ui_widgets.py` — headless tests for `floating_bar.py`, `text_editor.py`, `sidebar.py`, and `ribbon.py`.
 - `tests/test_gui_window.py` — headless tests for `MainWindow`/`DocumentTab`, `PDFPageWidget`, and `app.main` launch (generated fixtures only).
+- `tests/_pdf_fixtures.py` — programmatic 13-page / 20-image rich synthetic PDF fixture helper (centered headings, inline bold, link, dark code box, TOC; fictional Indian names only).
+- `tests/test_gui_app.py` — ported headless GUI end-to-end suite (222 tests) covering all dialogs, printing, overlays, Word-Flow, Organizer/Split guards, and Linux font/alias behavior.
+- `tests/test_text_editing_and_reflow.py` — ported text editing, font/color fidelity, reflow, find/replace, Word-Flow, split-to-fit, and redaction suite (29 tests) using generated fixtures.
 
 ## Non-Negotiable Rules
 1. **Small commits always**: One logical fix, feature, doc, or test per commit (`feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, `test(scope): ...`, `chore(scope): ...`). Never bundle unrelated modules into one commit.

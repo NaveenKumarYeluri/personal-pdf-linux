@@ -36,11 +36,12 @@ Finish full parity with the base Windows desktop application first, using Linux-
 - [x] **LNX-005** *(M3)* Port `app/ui/theme.py` (light/dark QSS) and `app/ui/icons.py` (HiDPI SVG icon cache + non-personal SVG assets). *(Win: `71cd250`) — `2cdfaf2` (theme+icons+assets), `9a2ce34` (tests)*
 - [x] **LNX-006** *(M3)* Port `app/ui/floating_bar.py`, `app/ui/text_editor.py` (`InPlaceTextEditor`), `app/ui/sidebar.py` (`Pages`, `Outline`, `Notes` with count badges, live filters, tooltips, `F2`/`Delete` shortcuts, context menus), and `app/ui/ribbon.py` (keep `RibbonHeader.context_groups()` labels identical to Windows). *(Win: `488fa0a` base phase + bug guards `83744ec`, `c32ee93`, `73be7d4`; sidebar Layers/OCG tab & logical page labels remain in `MS-004`/`MS-006`) — `263d431` (floating bar), `8d83c39` (text editor), `a349945` (sidebar), `153ffbf` (ribbon/rail), `4f1b76e` (58 tests)*
 - [x] **LNX-007** *(M3)* Port `app/ui/page_widget.py` and `app/ui/main_window.py` (Linux branding `"Personal PDF Suite — Linux Edition"`, XDG/`QSettings`, tabs/context menus, reopen closed tab `Ctrl+Shift+T`, reload from disk, undo/redo, recent files, shortcuts, `QDesktopServices`/`xdg-open`, Wayland & X11). Wire `app/main.py` to launch `MainWindow`. *(Win: `488fa0a`; `assets/app-icon.png`/`.svg` + PNG-first icon + Linux font defaults)* — `5e1efa9` (page widget), `0adfdf9` (main window + launcher + icons), `6c197b4` (base dialogs vendored for imports; Linux adaptation in LNX-008), `955d1bc` (QApplication reuse + `_clean_pdf_stem` export stems), `eb8705d` (44 headless tests in `tests/test_gui_window.py`)
-- [ ] **LNX-008** *(M4)* Port `app/ui/dialogs.py` (all 14 base dialogs: `OrganizerDialog`, `SignatureDialog`, `WatermarkDialog`, `StampPropertiesDialog`, `OverlayTransformDialog`, `BatesDialog`, `SplitDialog`, `MergeDialog`, `ProtectDialog`, `MetadataDialog`, `StickyNoteDialog`, `WordFlowDialog`, `FindReplaceDialog`, and CUPS-ready `PdfPrintDialog` **without Windows `OleInitialize`**). Also include:
+- [x] **LNX-008** *(M4)* Port `app/ui/dialogs.py` (all 14 base dialogs: `OrganizerDialog`, `SignatureDialog`, `WatermarkDialog`, `StampPropertiesDialog`, `OverlayTransformDialog`, `BatesDialog`, `SplitDialog`, `MergeDialog`, `ProtectDialog`, `MetadataDialog`, `StickyNoteDialog`, `WordFlowDialog`, `FindReplaceDialog`, and CUPS-ready `PdfPrintDialog` **without Windows `OleInitialize`**). Also include:
   - **FEAT-040** (`app/ui/ribbon.py`): extract tiny shared color fallback helper for `QColor(...).isValid()`.
   - **FEAT-041** (`app/ui/dialogs.py`): show selected-page count on `OrganizerDialog` `Extract Selected` button/tooltip.
   - **WIN-BUG-043** (`app/ui/dialogs.py`): guard `SplitDialog.__init__` `total_pages` against `bool`, negative, and non-integer values.
   - Port headless `xvfb` tests: `tests/test_gui_app.py` and `tests/test_text_editing_and_reflow.py` (generated fixtures only — never real PDFs or `Sign.jpg`).
+  - *(Win: `71cd250`; M4 guards `e3f6b82`, `88e945a`, `421f956`, `8ec69b4`, `389aa2c`, `f9886f1`, `046bd7b`, `2548a59`, `1acb517`; `629cd21` WIN-BUG-043; `2c63f33` color swatch fallback)* — `43aed9c` (FEAT-040 ribbon + widget tests), `4cff12d` (FEAT-041), `fb240a5` (WIN-BUG-043), `0f03799` (dialogs Linux fonts/CUPS), `00ee5b8` (synthetic PDF fixture + 29 text/reflow tests), `346aa29` (222 headless GUI tests)
 - [ ] **LNX-009** *(M5 — Packaging)* Add `assets/personal-pdf-suite.desktop`, icon PNG/SVG, AppStream metadata, Linux PyInstaller spec, and GitHub Actions (`archlinux:latest`) build steps for **both** `.AppImage` and Arch Linux `PKGBUILD` (`.pkg.tar.zst`).
 
 **Phase 1 Exit Criteria:** 100% parity with Windows `488fa0a`, headless `xvfb-run pytest` green, and both `.AppImage` and `.pkg.tar.zst` built via GitHub Actions.
@@ -126,8 +127,8 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 | Area | Windows Edition (`71cd250`) | Linux Edition |
 | --- | --- | --- |
 | `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) |
-| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009` | **Mostly Ported** (remaining: `LNX-004b`, `MS-004`/`006`/`009`) |
-| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-010` | **Queued** (`LNX-005`..`LNX-008`, `LNX-010`..`LNX-011`) |
+| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009` | **Mostly Ported** (remaining: `MS-004`/`006`/`009`) |
+| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-010` | **Base Phase Ported** (`LNX-005`..`LNX-008`); Phase 2 queued (`LNX-010`..`LNX-011`) |
 | Build & Artifacts | `windows-latest` / `.exe` | `archlinux:latest` / **Both `.AppImage` + `PKGBUILD`** |
 | Printing & Links | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF (`xdg-open`) |
 | Settings Storage | Windows Registry (`QSettings`) | `~/.config/Personal/Personal PDF Suite.conf` (XDG) |
@@ -139,13 +140,13 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 ### Open Bugs
 - [ ] **LNX-BUG-001** `app/core/fonts.py` (`_discover_fontconfig_fonts`): Add cache invalidation / test override so CI verifies fallback when `fc-list` is absent or returns malformed lines.
 - [ ] **LNX-BUG-002** `app/core/signature.py` (`render_typed_signature_png`): Verify cursive/italic appearance under minimal Arch installs (`noto-fonts` / `ttf-dejavu` only).
-- [ ] **WIN-BUG-043** `app/ui/dialogs.py` (`SplitDialog.__init__`): Guard `total_pages` against `bool`, negative, and non-integer values. *(Fix during `LNX-008`)*
 
-### Upstream Windows Bugs Queued for Phase 1 (`LNX-005`..`LNX-008`)
+### Upstream Windows Bugs Ported in Phase 1 (`LNX-005`..`LNX-008`)
 - **M3 (`LNX-005`–`LNX-007`):** `3b11134`, `83744ec`, `8bbcf5c` (`BUG-027`), `c32ee93` (`BUG-040`), `73be7d4` (`BUG-041`), `7ed29e4` (`BUG-042`), `8c1e46a`, `e650b26`, `2070639` (`BUG-010`), `6d3a17d` (`BUG-013`), `d8cd99e` (`BUG-011`).
-- **M4 (`LNX-008`):** `e3f6b82` (`BUG-039`), `88e945a` (`BUG-033`), `421f956` (`BUG-028`), `8ec69b4` (`BUG-025`), `389aa2c` (`BUG-037`), `f9886f1` (`BUG-007`), `046bd7b` (`BUG-001`), `2548a59` (`BUG-006`), `1acb517` (`BUG-009`).
+- **M4 (`LNX-008`):** `e3f6b82` (`BUG-039`), `88e945a` (`BUG-033`), `421f956` (`BUG-028`), `8ec69b4` (`BUG-025`), `389aa2c` (`BUG-037`), `f9886f1` (`BUG-007`), `046bd7b` (`BUG-001`), `2548a59` (`BUG-006`), `1acb517` (`BUG-009`), `629cd21` (`WIN-BUG-043`), `2c63f33` (invalid color fallback).
 
 ### Already Ported / Prevented Upstream Bugs
+- `fb240a5` (`WIN-BUG-043`), `43aed9c` (`FEAT-040`), `2c63f33` — `dialogs.py`/`ribbon.py` (SplitDialog `total_pages` guard, shared safe-color helper, font alias selection)
 - `ed85022` (`BUG-038`), `ba70058` — `ligatures.py` (non-string guard & preserve `?`)
 - `6969511` (`BUG-030`), `c875536` (`BUG-026`) — `signature.py` (non-string & threshold guards)
 - `a7349be` (`BUG-029`), `5ab98dd` (`BUG-032`), `2d73139` (`BUG-019`), `a548db8` (`BUG-018`), `13dbae4` (`BUG-031`), `8ddfe47` (`BUG-021`), `b02fb4e` (`BUG-020`), `aeeb497` (`BUG-022`), `39c6e21` (`BUG-012`), `05730aa` (`BUG-015`), `ee7e32b` (`BUG-016`), `0820553` (`BUG-035`), `bd76f6b` (`BUG-017`), `bd7fa83` (`BUG-034`), `c69f24f` (`BUG-024`), `d38a217`, `b5d9934` (`BUG-036`), `863fff9` (`BUG-014`), `fc5370d` (`BUG-004`) — `document_ops.py`
