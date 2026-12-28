@@ -7398,3 +7398,35 @@ def test_command_palette_guards_non_string_query(qtbot):
     for bad in (None, 123, ["save"]):
         dlg._populate(bad)  # type: ignore[arg-type]
         assert dlg.lbl_count.text() == "2 command(s)"
+
+
+def test_two_up_spread_view_and_cover_page_layout(qtbot, _isolate_qsettings):
+    win = MainWindow()
+    qtbot.addWidget(win)
+    tab = win.load_sample_pdf()
+    assert tab is not None
+    # Add a 3rd page so cover + spread layout is distinct
+    win._on_tool_action("insert_blank", {})
+    assert len(tab.page_widgets) == 3
+
+    assert not tab.two_up
+    r0, c0, _rs0, cs0 = tab.pages_layout.getItemPosition(tab.pages_layout.indexOf(tab.page_widgets[0]))
+    r1, c1, _rs1, _cs1 = tab.pages_layout.getItemPosition(tab.pages_layout.indexOf(tab.page_widgets[1]))
+    assert (r0, c0, cs0) == (0, 0, 1)
+    assert (r1, c1) == (1, 0)
+
+    single_zoom = tab.calculate_fit_zoom()
+    win.toggle_two_up_mode()
+    assert tab.two_up
+    assert _isolate_qsettings["twoUpView"] is True
+    assert tab.calculate_fit_zoom() < single_zoom
+    assert tab.pages_layout.getItemPosition(tab.pages_layout.indexOf(tab.page_widgets[0]))[:2] == (0, 0)
+    assert tab.pages_layout.getItemPosition(tab.pages_layout.indexOf(tab.page_widgets[1]))[:2] == (0, 1)
+    assert tab.pages_layout.getItemPosition(tab.pages_layout.indexOf(tab.page_widgets[2]))[:2] == (1, 0)
+
+    win.toggle_cover_page_mode()
+    assert tab.cover_page
+    assert _isolate_qsettings["twoUpCoverPage"] is True
+    assert tab.pages_layout.getItemPosition(tab.pages_layout.indexOf(tab.page_widgets[0])) == (0, 0, 1, 2)
+    assert tab.pages_layout.getItemPosition(tab.pages_layout.indexOf(tab.page_widgets[1]))[:2] == (1, 0)
+    assert tab.pages_layout.getItemPosition(tab.pages_layout.indexOf(tab.page_widgets[2]))[:2] == (1, 1)
