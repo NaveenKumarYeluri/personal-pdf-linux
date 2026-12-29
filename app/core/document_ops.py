@@ -1379,7 +1379,16 @@ def find_missing_required_fields(pdf_bytes: bytes) -> list[dict]:
                 if not (flags & req_flag):
                     continue
                 val = w.field_value
-                is_empty = (val is None) or (isinstance(val, str) and not val.strip()) or (val is False) or (str(val) == "Off")
+                is_toggle = w.field_type in (
+                    pymupdf.PDF_WIDGET_TYPE_CHECKBOX,
+                    pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON,
+                )
+                is_empty = (
+                    (val is None)
+                    or (isinstance(val, str) and not val.strip())
+                    or (val is False)
+                    or (is_toggle and str(val) == "Off")
+                )
                 if is_empty:
                     missing.append(
                         {

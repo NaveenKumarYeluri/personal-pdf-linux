@@ -1177,6 +1177,24 @@ def test_measurements_validate_finite_points():
             measure_polyline_perimeter([(0, 0), bad])  # type: ignore[list-item]
 
 
+def test_required_text_field_accepts_literal_off_value():
+    from app.core.document_ops import (
+        add_form_field,
+        find_missing_required_fields,
+        update_form_field_properties,
+    )
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = add_form_field(create_sample_pdf_bytes(), 0, "text", "Status", (50, 50, 200, 75), value="Off")
+    raw = update_form_field_properties(raw, 0, "Status", required=True)
+    assert find_missing_required_fields(raw) == []
+
+    raw2 = add_form_field(create_sample_pdf_bytes(), 0, "checkbox", "Agree", (50, 90, 70, 110), value="")
+    raw2 = update_form_field_properties(raw2, 0, "Agree", required=True)
+    missing = find_missing_required_fields(raw2)
+    assert len(missing) == 1 and missing[0]["name"] == "Agree"
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
