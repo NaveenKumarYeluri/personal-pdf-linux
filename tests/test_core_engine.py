@@ -1090,6 +1090,43 @@ def test_compare_pdfs_guards_non_bytes_and_closes_on_error():
         compare_pdfs(raw, b"not-a-pdf")
 
 
+def test_detect_image_only_pages_and_ocr_guard():
+    import io
+    import pymupdf
+    from PIL import Image
+    from app.core.document_ops import (
+        detect_image_only_pages,
+        is_tesseract_available,
+        ocr_pdf_tesseract,
+    )
+
+    img_buf = io.BytesIO()
+    Image.new("RGB", (64, 64), (255, 255, 255)).save(img_buf, format="PNG")
+    d = pymupdf.open()
+    try:
+        d.new_page().insert_text((50, 50), "Selectable text")
+        d.new_page().insert_image(pymupdf.Rect(10, 10, 110, 110), stream=img_buf.getvalue())
+        raw = d.tobytes()
+    finally:
+        d.close()
+
+    assert detect_image_only_pages(raw) == [1]
+    if not is_tesseract_available():
+        with pytest.raises(RuntimeError, match="Tesseract"):
+            ocr_pdf_tesseract(raw)
+
+
+def test_ocr_pdf_tesseract_reuses_open_doc(monkeypatch):
+    from app.core import document_ops
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    monkeypatch.setattr(document_ops, "is_tesseract_available", lambda: True)
+    called_detect: list[int] = []
+    monkeypatch.setattr(document_ops, "detect_image_only_pages", lambda _b: (called_detect.append(1), [])[1])
+    out, cnt = document_ops.ocr_pdf_tesseract(create_sample_pdf_bytes())
+    assert cnt == 0 and len(out) > 0 and called_detect == []
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
