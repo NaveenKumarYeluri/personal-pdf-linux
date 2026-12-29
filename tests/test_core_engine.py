@@ -1054,6 +1054,42 @@ def test_unlock_pdf_allows_unencrypted_with_none_password():
     assert inspect_security(out)["is_encrypted"] is False
 
 
+def test_compare_pdfs_detects_identical_and_modified_pages():
+    import pymupdf
+    from app.core.document_ops import compare_pdfs
+
+    d1 = pymupdf.open()
+    d2 = pymupdf.open()
+    try:
+        d1.new_page().insert_text((50, 60), "Alpha version")
+        d1.new_page().insert_text((50, 60), "Unchanged page")
+        d2.new_page().insert_text((50, 60), "Beta version")
+        d2.new_page().insert_text((50, 60), "Unchanged page")
+        b1, b2 = d1.tobytes(), d2.tobytes()
+    finally:
+        d2.close()
+        d1.close()
+
+    assert compare_pdfs(b1, b1)["changed_pages"] == []
+    rep = compare_pdfs(b1, b2)
+    assert rep["changed_pages"] == [0]
+    assert rep["page_diffs"][0]["text_changed"] is True
+    assert rep["page_diffs"][0]["visual_diff_ratio"] > 0.0
+    assert "-Alpha version" in rep["page_diffs"][0]["text_diff"]
+    assert "+Beta version" in rep["page_diffs"][0]["text_diff"]
+
+
+def test_compare_pdfs_guards_non_bytes_and_closes_on_error():
+    from app.core.document_ops import compare_pdfs
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    with pytest.raises(ValueError, match="must be bytes"):
+        compare_pdfs(None, raw)  # type: ignore[arg-type]
+    with pytest.raises(Exception):
+        compare_pdfs(raw, b"not-a-pdf")
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
