@@ -86,7 +86,7 @@ Already implemented on Windows (`personal-pdf-windows` @ `71cd250`); port direct
 
 ---
 
-## Phase 3 — PdfCraft Features (FM3–FM8; `LNX-012` & `LNX-013` complete)
+## Phase 3 — PdfCraft Features (FM3–FM8; `LNX-012`–`LNX-014` complete)
 
 Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
@@ -113,10 +113,15 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
   - `LNX-013` complete (`710c3ba`, `afc93af`, `fc3274a`, `1c425fb`); headless suite 447 passed; BUG-054/057/058/059/061/062 guards folded in; CI pending push.
 
 ### FM5 — Interactive Form Authoring & Data Exchange
-- [ ] **MS-019** **Form Data Import / Export (JSON / FDF / XFDF)** — `app/core/document_ops.py`, `app/ui/dialogs.py`
-- [ ] **MS-020** **Form Field Properties Inspector** — `app/core/pdf_engine.py`, `app/ui/dialogs.py`
-- [ ] **MS-021** **Interactive Form Authoring** — `app/ui/page_widget.py`, `app/ui/ribbon.py` (text, checkbox, radio, dropdown, button, signature)
-- [ ] **MS-022** **Reset Form & Required-Field Validation** — `app/core/pdf_engine.py`, `app/ui/main_window.py`
+- [x] **MS-019** **Form Data Import / Export (JSON / FDF / XFDF)** *(Win: `c109aec`; guards `ba39b33` BUG-056, `18c4203` BUG-060)* — `app/core/document_ops.py`, `app/ui/main_window.py`
+  `export_form_data()`/`import_form_data()` support JSON, FDF 1.2 (escaped CR/LF), and XFDF via palette actions. — `4d1b24e`
+- [x] **MS-020** **Form Field Properties Inspector** *(Win: `077279d`; guard `4c9a0d6` BUG-055)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py`
+  `get_form_field_details()`/`update_form_field_properties()` with page/max_len guards; `FormFieldPropertiesDialog`. — `3710807`
+- [x] **MS-021** **Interactive Form Authoring** *(Win: `3b1763c`; guard `c8d9f68` BUG-063)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py` (text, checkbox, radio, dropdown, listbox, button, signature)
+  `add_form_field()` with strict finite rect guard; `AddFormFieldDialog`. — `de00894`
+- [x] **MS-022** **Reset Form & Required-Field Validation** *(Win: `98789b7`; guard `e4d3d8a` BUG-069)* — `app/core/document_ops.py`, `app/ui/main_window.py`
+  `reset_form_fields()` (preserves signed signature widgets) + `find_missing_required_fields()` palette actions. — `a130240`
+  - `LNX-014` complete (`4d1b24e`, `3710807`, `de00894`, `a130240`); headless suite 458 passed; BUG-055/056/060/063/069 guards folded in; CI pending push.
 
 ### FM6 — Deep Security, Redaction & Digital Signatures
 - [ ] **MS-023** **Search-and-Redact & Multi-Phase Audit** — `app/core/document_ops.py`, `app/ui/dialogs.py` (text/regex hits, remove underlying content + GC)
@@ -142,9 +147,9 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
 | Area | Windows Edition (`71cd250`) | Linux Edition |
 | --- | --- | --- |
-| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`/`015`–`018` (`LNX-011`–`LNX-013`) |
-| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-013`) |
-| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-018` | **Base Phase + `MS-001`..`MS-018` Ported** (`LNX-005`..`LNX-013`); remaining `MS-019`..`MS-032` queued (`LNX-014`+) |
+| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`/`015`–`022` (`LNX-011`–`LNX-014`) |
+| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-014`) |
+| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-022` | **Base Phase + `MS-001`..`MS-022` Ported** (`LNX-005`..`LNX-014`); remaining `MS-023`..`MS-032` queued (`LNX-015`+) |
 | Build & Artifacts | `windows-latest` / `.exe` | `archlinux:latest` / **Both `.AppImage` + `PKGBUILD`** |
 | Printing & Links | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF (`xdg-open`) |
 | Settings Storage | Windows Registry (`QSettings`) | `~/.config/Personal/Personal PDF Suite.conf` (XDG) |
@@ -171,6 +176,10 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 - `1c425fb` (`5f0fbf0` `BUG-058`) — `document_ops.py` (`impose_pages` rejects non-string mode)
 - `fc3274a` (`56abee1` `BUG-059`) — `document_ops.py` (`resize_pages` guards non-numeric/non-finite dimensions)
 - `710c3ba` (`447735a` `BUG-061`) — `dialogs.py` (`CropPagesDialog` guards invalid total/current page args)
+- `4d1b24e` (`ba39b33` `BUG-056`, `18c4203` `BUG-060`) — `document_ops.py` (`import_form_data` rejects non-bytes data; FDF strings escape/unescape CR/LF)
+- `3710807` (`4c9a0d6` `BUG-055`) — `document_ops.py` (`update_form_field_properties` guards page_idx and non-finite max_len)
+- `de00894` (`c8d9f68` `BUG-063`) — `document_ops.py` (`add_form_field` validates finite rect coords and minimum size)
+- `a130240` (`e4d3d8a` `BUG-069`) — `document_ops.py` (`reset_form_fields` preserves signature widgets/signatures)
 - `fb240a5` (`WIN-BUG-043`), `43aed9c` (`FEAT-040`), `2c63f33` — `dialogs.py`/`ribbon.py` (SplitDialog `total_pages` guard, shared safe-color helper, font alias selection)
 - `ed85022` (`BUG-038`), `ba70058` — `ligatures.py` (non-string guard & preserve `?`)
 - `6969511` (`BUG-030`), `c875536` (`BUG-026`) — `signature.py` (non-string & threshold guards)
