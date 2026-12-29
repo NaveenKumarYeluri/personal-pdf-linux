@@ -7919,6 +7919,21 @@ def test_page_boxes_dialog_guards_invalid_page_index(qtbot):
     assert dlg.selected_box()[0] == "MediaBox"
 
 
+def test_resize_pages_dialog_presets_and_custom(qtbot):
+    from app.core.document_ops import PAGE_SIZE_PRESETS
+    from app.ui.dialogs import ResizePagesDialog
+
+    dlg = ResizePagesDialog()
+    qtbot.addWidget(dlg)
+    assert dlg.target_size() == PAGE_SIZE_PRESETS["A4"]
+    dlg.preset_combo.setCurrentText("Letter")
+    assert dlg.target_size() == PAGE_SIZE_PRESETS["Letter"]
+    dlg.preset_combo.setCurrentText("Custom")
+    dlg.width_spin.setValue(500)
+    dlg.height_spin.setValue(700)
+    assert dlg.target_size() == (500.0, 700.0)
+
+
 def test_zoom_fit_mode_persists_across_restarts(qtbot, _isolate_qsettings):
     w1 = MainWindow()
     qtbot.addWidget(w1)

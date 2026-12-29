@@ -659,6 +659,32 @@ def test_get_page_boxes_guards_invalid_page_idx():
         assert get_page_boxes(raw, bad) == base  # type: ignore[arg-type]
 
 
+def test_resize_pages_scales_to_preset_and_custom():
+    import pymupdf
+    from app.core.document_ops import PAGE_SIZE_PRESETS, resize_pages
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    lw, lh = PAGE_SIZE_PRESETS["Letter"]
+    out = resize_pages(raw, lw, lh, page_indices=[0])
+    d = pymupdf.open(stream=out, filetype="pdf")
+    try:
+        assert abs(d[0].rect.width - lw) < 0.5 and abs(d[0].rect.height - lh) < 0.5
+        assert len(d) == 2
+    finally:
+        d.close()
+
+
+def test_resize_pages_guards_non_numeric_dimensions():
+    from app.core.document_ops import resize_pages
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    for bad in (None, "wide", float("nan"), 10):
+        with pytest.raises(ValueError, match="Target page dimensions"):
+            resize_pages(raw, bad, 500)  # type: ignore[arg-type]
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
