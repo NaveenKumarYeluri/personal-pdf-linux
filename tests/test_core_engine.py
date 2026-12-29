@@ -1195,6 +1195,45 @@ def test_required_text_field_accepts_literal_off_value():
     assert len(missing) == 1 and missing[0]["name"] == "Agree"
 
 
+def test_cli_inspect_search_metadata_and_sanitize(tmp_path, capsys):
+    import json
+    from app.cli import main as cli_main
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    pdf_path = tmp_path / "sample.pdf"
+    pdf_path.write_bytes(create_sample_pdf_bytes())
+
+    assert cli_main(["inspect", str(pdf_path), "--json"]) == 0
+    info = json.loads(capsys.readouterr().out)
+    assert info["metadata"]["pageCount"] == 2
+
+    out_pdf = tmp_path / "meta.pdf"
+    assert cli_main(["metadata", str(pdf_path), "--title", "CLI Title", "-o", str(out_pdf), "--json"]) == 0
+    meta = json.loads(capsys.readouterr().out)
+    assert meta["title"] == "CLI Title"
+
+    san_pdf = tmp_path / "san.pdf"
+    assert cli_main(["sanitize", str(out_pdf), str(san_pdf)]) == 0
+    assert san_pdf.exists() and san_pdf.stat().st_size > 0
+
+
+def test_cli_export_images_validates_format_and_dpi_before_mkdir(tmp_path):
+    from app.cli import main as cli_main
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    pdf_path = tmp_path / "sample.pdf"
+    pdf_path.write_bytes(create_sample_pdf_bytes())
+    out_dir = tmp_path / "imgs"
+
+    with pytest.raises(ValueError, match="Unsupported export image format"):
+        cli_main(["export-images", str(pdf_path), str(out_dir), "--fmt", "bmp"])
+    assert not out_dir.exists()
+
+    with pytest.raises(ValueError, match="DPI"):
+        cli_main(["export-images", str(pdf_path), str(out_dir), "--dpi", "0"])
+    assert not out_dir.exists()
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
