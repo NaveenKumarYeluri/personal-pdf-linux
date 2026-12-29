@@ -718,6 +718,62 @@ def test_impose_pages_rejects_non_string_mode():
             impose_pages(raw, bad)  # type: ignore[arg-type]
 
 
+def test_export_and_import_form_data_json_fdf_xfdf():
+    import pymupdf
+    from app.core.document_ops import export_form_data, import_form_data
+
+    d = pymupdf.open()
+    try:
+        p = d.new_page()
+        w = pymupdf.Widget()
+        w.field_name = "FullName"
+        w.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        w.rect = pymupdf.Rect(50, 50, 220, 75)
+        w.field_value = "Aarav Sharma"
+        p.add_widget(w)
+        raw = d.tobytes()
+    finally:
+        d.close()
+
+    for fmt in ("json", "fdf", "xfdf"):
+        exported = export_form_data(raw, fmt=fmt)
+        assert b"Aarav Sharma" in exported
+        d2 = pymupdf.open(stream=raw, filetype="pdf")
+        try:
+            for wd in d2[0].widgets():
+                wd.field_value = ""
+                wd.update()
+            cleared = d2.tobytes()
+        finally:
+            d2.close()
+        imported, cnt = import_form_data(cleared, exported, fmt=fmt)
+        assert cnt == 1
+        d3 = pymupdf.open(stream=imported, filetype="pdf")
+        try:
+            assert list(d3[0].widgets())[0].field_value == "Aarav Sharma"
+        finally:
+            d3.close()
+
+
+def test_import_form_data_guards_non_bytes():
+    from app.core.document_ops import import_form_data
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    for bad in (None, "{}", 123):
+        with pytest.raises(ValueError, match="must be bytes"):
+            import_form_data(raw, bad, fmt="json")  # type: ignore[arg-type]
+
+
+def test_fdf_escapes_and_unescapes_multiline_values():
+    from app.core.document_ops import _escape_pdf_str, _unescape_pdf_str
+
+    raw = "Line 1\nLine (2)\r\nPath\\File"
+    esc = _escape_pdf_str(raw)
+    assert "\n" not in esc and "\r" not in esc
+    assert _unescape_pdf_str(esc) == raw
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
