@@ -1577,3 +1577,52 @@ def sign_pdf_pkcs12(
                 os.remove(pfx_path)
         except OSError:
             pass
+
+
+def inspect_security(pdf_bytes: bytes, password: str | None = None) -> dict:
+    """Return PDF encryption status and permission flags."""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        is_enc = bool(doc.is_encrypted)
+        needs_pw = bool(doc.needs_pass)
+        if needs_pw and isinstance(password, str) and password:
+            if doc.authenticate(password):
+                needs_pw = False
+        perms = int(doc.permissions or 0)
+        if is_enc:
+            try:
+                ek, ev = doc.xref_get_key(-1, "Encrypt")
+                if ek == "xref" and ev:
+                    pk, pv = doc.xref_get_key(int(ev.split()[0]), "P")
+                    if pk == "int":
+                        perms = int(pv)
+                elif ek == "dict" and ev:
+                    pm = re.search(r"/P\s+(-?\d+)", ev)
+                    if pm:
+                        perms = int(pm.group(1))
+            except Exception:
+                pass
+        return {
+            "is_encrypted": is_enc,
+            "needs_pass": needs_pw,
+            "allow_print": bool(perms & pymupdf.PDF_PERM_PRINT),
+            "allow_copy": bool(perms & pymupdf.PDF_PERM_COPY),
+            "allow_modify": bool(perms & pymupdf.PDF_PERM_MODIFY),
+            "allow_annotate": bool(perms & pymupdf.PDF_PERM_ANNOTATE),
+        }
+    finally:
+        doc.close()
+
+
+def unlock_pdf(pdf_bytes: bytes, password: str = "") -> bytes:
+    """Authenticate an encrypted PDF and return an unencrypted copy."""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        if doc.needs_pass:
+            if not isinstance(password, str):
+                raise ValueError("Password must be a string.")
+            if not doc.authenticate(password):
+                raise ValueError("Incorrect password.")
+        return doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_NONE, deflate=True, garbage=3)
+    finally:
+        doc.close()
