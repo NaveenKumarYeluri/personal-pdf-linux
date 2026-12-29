@@ -7645,6 +7645,42 @@ def test_main_window_sanitize_dialog_rewrites_document(qtbot, monkeypatch):
     assert "Sanitize Document..." in labels
 
 
+def test_save_incremental_current_pdf_preserves_original_file(qtbot, monkeypatch, tmp_path):
+    from app.core.models import RedactionBox, StickyNote
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    orig = create_sample_pdf_bytes()
+    path = tmp_path / "kaveri-inc.pdf"
+    path.write_bytes(orig)
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    tab = win.open_pdf_bytes(orig, "kaveri-inc.pdf", file_path=str(path))
+    assert tab is not None
+    tab.engine.sticky_notes.setdefault(0, []).append(
+        StickyNote(page_idx=0, x=60.0, y=60.0, text="Append me")
+    )
+    assert win.save_incremental_current_pdf() is True
+    saved = path.read_bytes()
+    assert saved.startswith(orig)
+    assert "incrementally (original bytes preserved)" in win.status_bar.currentMessage()
+
+    # Redactions force a full rewrite fallback with a clear status message
+    tab = win.current_tab()
+    tab.engine.redactions.setdefault(0, []).append(RedactionBox(page_idx=0, rect=(10, 10, 80, 40)))
+    assert win.save_incremental_current_pdf() is True
+    assert "(full rewrite required)" in win.status_bar.currentMessage()
+    assert path.read_bytes().startswith(b"%PDF-")
+
+    # Without a file path, incremental save falls back to Save As
+    called = []
+    monkeypatch.setattr(win, "save_as_current_pdf", lambda: (called.append(True), True)[1])
+    blank = win.new_blank_pdf()
+    assert blank is not None
+    assert win.save_incremental_current_pdf() is True
+    assert called == [True]
+
+
 def test_zoom_fit_mode_persists_across_restarts(qtbot, _isolate_qsettings):
     w1 = MainWindow()
     qtbot.addWidget(w1)

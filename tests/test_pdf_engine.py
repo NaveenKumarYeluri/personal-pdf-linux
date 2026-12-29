@@ -559,3 +559,68 @@ def test_engine_layers_list_and_toggle_visibility():
         assert locked.set_layer_visible(0, False) is False
     finally:
         locked.close()
+
+
+def test_incremental_save_preserves_original_bytes_and_falls_back_on_redaction():
+    orig = create_sample_pdf_bytes()
+    eng = PDFDocumentEngine(orig)
+    try:
+        eng.sticky_notes.setdefault(0, []).append(StickyNote(page_idx=0, x=50, y=50, text="Append me"))
+        inc_bytes, used_inc = eng.build_incremental_pdf_bytes()
+        assert used_inc is True
+        assert inc_bytes.startswith(orig)
+        assert len(inc_bytes) > len(orig)
+
+        reopened = PDFDocumentEngine(inc_bytes)
+        try:
+            assert any(n.text == "Append me" for n in reopened.sticky_notes.get(0, []))
+        finally:
+            reopened.close()
+
+        # Pending true redactions require a full garbage-collected rewrite
+        eng.redactions.setdefault(0, []).append(RedactionBox(page_idx=0, rect=(10, 10, 80, 40)))
+        rewritten, used_inc2 = eng.build_incremental_pdf_bytes()
+        assert used_inc2 is False
+        assert rewritten.startswith(b"%PDF-") and len(rewritten) > 0
+        doc = pymupdf.open(stream=rewritten, filetype="pdf")
+        try:
+            assert len(doc) == 2
+        finally:
+            doc.close()
+
+        # Normal full build remains unaffected
+        full_bytes = eng.build_final_pdf_bytes()
+        assert full_bytes.startswith(b"%PDF-")
+    finally:
+        eng.close()
+
+
+def test_incremental_save_falls_back_for_text_edits():
+    orig = create_sample_pdf_bytes()
+    eng = PDFDocumentEngine(orig)
+    try:
+        blocks = eng.extract_text_blocks(0)
+        assert blocks
+        blk = blocks[0]
+        eng.set_in_place_edit(
+            TextEditOp(
+                edit_id="edit_inc",
+                page_idx=0,
+                orig_rect=blk.rect,
+                target_rect=blk.rect,
+                original_text=blk.plain_text,
+                original_html=blk.html,
+                new_text="Updated Kaveri paragraph",
+                new_html="<p>Updated Kaveri paragraph</p>",
+                font_family=blk.font_family,
+                font_size=blk.font_size,
+                color_hex=blk.color_hex,
+                reflow_enabled=False,
+                block_id=blk.block_id,
+            )
+        )
+        out, used_inc = eng.build_incremental_pdf_bytes()
+        assert used_inc is False
+        assert out.startswith(b"%PDF-")
+    finally:
+        eng.close()
