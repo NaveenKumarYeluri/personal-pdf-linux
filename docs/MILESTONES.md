@@ -70,18 +70,19 @@ Already implemented on Windows (`personal-pdf-windows` @ `71cd250`); port direct
   - `LNX-010` complete (`6c232d9`, `8756367`, `2d4299e`, `6893de8`, `42d59ab`); duplicate rotation call fixed in `aa49884`.
 
 ### LNX-011 — FM2: Document Layers, Attachments & Safe Saving
-- [ ] **MS-006** **Layers (Optional Content / OCG) Sidebar Panel** *(Win: `40282c5`)* — `app/core/pdf_engine.py`, `app/ui/sidebar.py`
-  List OCGs, toggle visibility on/off, and re-render pages immediately.
-- [ ] **MS-007** **Embedded File Attachments Manager** *(Win: `dde44e1`)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py`
-  Inspect, extract/save, add, and delete embedded files stored inside a PDF.
-- [ ] **MS-008** **Sanitize Document Dialog** *(Win: `c6605e4`)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py`
-  Selectively strip metadata, JavaScript actions, attachments, and optional annotations with GC rewrite.
-- [ ] **MS-009** **Incremental (Fearless) Save Mode** *(Win: `2746f34`)* — `app/core/pdf_engine.py`, `app/ui/main_window.py`
-  Append changes (`saveIncr()`) so original raw bytes remain untouched when safe, falling back cleanly to full rewrite when required.
-- [ ] **MS-010** **Optimize / Compress PDF Dialog** *(Win: `ee96aad`)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py`
-  Downsample oversized embedded images, apply deflate + `garbage=4`, and preview before/after byte size.
+- [x] **MS-006** **Layers (Optional Content / OCG) Sidebar Panel** *(Win: `40282c5`)* — `app/core/pdf_engine.py`, `app/ui/sidebar.py`
+  List OCGs, toggle visibility on/off, and re-render pages immediately. — `eefdf3b`
+- [x] **MS-007** **Embedded File Attachments Manager** *(Win: `dde44e1`; guards `472ca94` BUG-044, `070ea28` BUG-045, `60c5655` BUG-048)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Inspect, extract/save, add, and delete embedded files stored inside a PDF. — `0777d00`
+- [x] **MS-008** **Sanitize Document Dialog** *(Win: `c6605e4`)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Selectively strip metadata, JavaScript actions, attachments, and optional annotations with GC rewrite. — `28062d1`
+- [x] **MS-009** **Incremental (Fearless) Save Mode** *(Win: `2746f34`)* — `app/core/pdf_engine.py`, `app/ui/main_window.py`
+  Append changes (`saveIncr()`) so original raw bytes remain untouched when safe, falling back cleanly to full rewrite when required. — `041150a`
+- [x] **MS-010** **Optimize / Compress PDF Dialog** *(Win: `ee96aad`; guard `1f5bd96` BUG-046)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Downsample oversized embedded images, apply deflate + `garbage=4`, and preview before/after byte size. — `2cf4666`
+  - `LNX-011` complete (`eefdf3b`, `0777d00`, `28062d1`, `041150a`, `2cf4666`); Linux adaptation ensures `rewrite_images(dpi_threshold > dpi_target)` and locks layer-number/attachment/optimize numeric guards.
 
-**Phase 2 Exit Criteria:** Full parity with Windows `71cd250` (`MS-001`..`MS-010`) passing under `xvfb-run` in `archlinux:latest`. *(Progress: `MS-001`..`MS-005` complete; `MS-006`..`MS-010` queued in `LNX-011`.)*
+**Phase 2 Exit Criteria:** Full parity with Windows `71cd250` (`MS-001`..`MS-010`) passing under `xvfb-run` in `archlinux:latest`. *(Progress: `LNX-010` and `LNX-011` complete locally (`6c232d9`..`2cf4666`); headless suite 425 passed; CI run pending push.)*
 
 ---
 
@@ -131,9 +132,9 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
 | Area | Windows Edition (`71cd250`) | Linux Edition |
 | --- | --- | --- |
-| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) |
-| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009` | **Mostly Ported** (remaining: `MS-004`/`006`/`009`) |
-| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-010` | **Base Phase + `MS-001`..`MS-005` Ported** (`LNX-005`..`LNX-010`); remaining `MS-006`..`MS-010` queued (`LNX-011`) |
+| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010` (`LNX-011`) |
+| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009` | **Ported** (`MS-004`, `MS-006`–`MS-009`; `LNX-010`/`LNX-011`) |
+| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-010` | **Base Phase + `MS-001`..`MS-010` Ported** (`LNX-005`..`LNX-011`); remaining `MS-011`..`MS-032` queued (`LNX-012`+) |
 | Build & Artifacts | `windows-latest` / `.exe` | `archlinux:latest` / **Both `.AppImage` + `PKGBUILD`** |
 | Printing & Links | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF (`xdg-open`) |
 | Settings Storage | Windows Registry (`QSettings`) | `~/.config/Personal/Personal PDF Suite.conf` (XDG) |
@@ -152,6 +153,8 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
 ### Already Ported / Prevented Upstream Bugs
 - `6c232d9` (`88cf233` `BUG-047`) — `dialogs.py` (`CommandPaletteDialog._populate` guards non-string queries)
+- `0777d00` (`BUG-044`, `BUG-045`, `BUG-048`) — `document_ops.py` (attachment filename/data/name/size guards in `add_attachment`, `extract_attachment`, `remove_attachment`, `list_attachments`)
+- `2cf4666` (`BUG-046`) — `document_ops.py` (`optimize_pdf` strict numeric guards via `_safe_bates_int`; MuPDF `dpi_threshold > dpi_target` Linux fix)
 - `fb240a5` (`WIN-BUG-043`), `43aed9c` (`FEAT-040`), `2c63f33` — `dialogs.py`/`ribbon.py` (SplitDialog `total_pages` guard, shared safe-color helper, font alias selection)
 - `ed85022` (`BUG-038`), `ba70058` — `ligatures.py` (non-string guard & preserve `?`)
 - `6969511` (`BUG-030`), `c875536` (`BUG-026`) — `signature.py` (non-string & threshold guards)
