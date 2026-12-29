@@ -7871,6 +7871,30 @@ def test_main_window_outline_editor_replaces_toc(qtbot, monkeypatch):
     assert "Edit Bookmarks / Outline Tree..." in labels
 
 
+def test_crop_pages_dialog_scopes_and_reset(qtbot):
+    from app.ui.dialogs import CropPagesDialog
+
+    dlg = CropPagesDialog(total_pages=5, current_page_zero=2)
+    qtbot.addWidget(dlg)
+    assert dlg.target_page_indices() == [0, 1, 2, 3, 4]
+    dlg.scope_combo.setCurrentIndex(1)
+    assert dlg.target_page_indices() == [2]
+    dlg.scope_combo.setCurrentIndex(2)
+    dlg.range_input.setText("1-2, 5")
+    assert dlg.target_page_indices() == [0, 1, 4]
+    dlg.btn_reset.click()
+    assert dlg.reset_requested is True
+
+
+def test_crop_pages_dialog_guards_invalid_page_args(qtbot):
+    from app.ui.dialogs import CropPagesDialog
+
+    dlg = CropPagesDialog(total_pages=True, current_page_zero="bad")  # type: ignore[arg-type]
+    qtbot.addWidget(dlg)
+    assert dlg._total_pages == 1
+    assert dlg._current_page_zero == 0
+
+
 def test_zoom_fit_mode_persists_across_restarts(qtbot, _isolate_qsettings):
     w1 = MainWindow()
     qtbot.addWidget(w1)

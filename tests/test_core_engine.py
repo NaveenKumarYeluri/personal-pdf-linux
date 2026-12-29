@@ -594,6 +594,29 @@ def test_set_toc_entries_normalizes_levels_and_bounds():
         doc.close()
 
 
+def test_crop_pages_applies_margins_and_resets():
+    import pymupdf
+    from app.core.document_ops import crop_pages
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    cropped = crop_pages(raw, left=20, top=30, right=20, bottom=30, page_indices=[0])
+    d = pymupdf.open(stream=cropped, filetype="pdf")
+    try:
+        assert abs(d[0].cropbox.width - (d[0].mediabox.width - 40)) < 1.0
+        assert abs(d[0].cropbox.height - (d[0].mediabox.height - 60)) < 1.0
+        assert abs(d[1].cropbox.width - d[1].mediabox.width) < 1.0
+    finally:
+        d.close()
+
+    reset = crop_pages(cropped, reset=True, page_indices=[0])
+    d2 = pymupdf.open(stream=reset, filetype="pdf")
+    try:
+        assert abs(d2[0].cropbox.width - d2[0].mediabox.width) < 1.0
+    finally:
+        d2.close()
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
