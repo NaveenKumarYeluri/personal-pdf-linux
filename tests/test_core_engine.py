@@ -1008,6 +1008,20 @@ def test_inspect_digital_signatures_handles_inline_dict():
     assert info["covers_full_file"] is False
 
 
+def test_sign_pdf_pkcs12_validates_inputs_and_optional_backend():
+    from app.core.document_ops import is_pkcs12_signing_available, sign_pdf_pkcs12
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    with pytest.raises(ValueError, match="cannot be empty"):
+        sign_pdf_pkcs12(raw, b"", "pw")
+    with pytest.raises(ValueError, match="must be a string"):
+        sign_pdf_pkcs12(raw, b"dummy", None)  # type: ignore[arg-type]
+    if not is_pkcs12_signing_available():
+        with pytest.raises(RuntimeError, match="pyhanko"):
+            sign_pdf_pkcs12(raw, b"dummy", "pw")
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
