@@ -1314,6 +1314,18 @@ def test_mcp_server_validates_jsonrpc_envelope():
     assert handle_request({"jsonrpc": "2.0", "id": 1, "method": "nope"})["error"]["code"] == -32601
 
 
+def test_cli_split_validates_range_before_mkdir(tmp_path):
+    from app.cli import main as cli_main
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    pdf_path = tmp_path / "s.pdf"
+    pdf_path.write_bytes(create_sample_pdf_bytes())
+    out_dir = tmp_path / "split_out"
+    with pytest.raises(ValueError):
+        cli_main(["split", str(pdf_path), "99-100", str(out_dir)])
+    assert not out_dir.exists()
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
