@@ -86,7 +86,7 @@ Already implemented on Windows (`personal-pdf-windows` @ `71cd250`); port direct
 
 ---
 
-## Phase 3 — PdfCraft Features (FM3–FM8; `LNX-012`–`LNX-016` complete)
+## Phase 3 — PdfCraft Features (FM3–FM8; `LNX-012`–`LNX-017` complete)
 
 Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
@@ -145,9 +145,13 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
   - `LNX-016` complete (`5cc6ce9`, `0b5d55e`, `714d9aa`, plus `64ec640`); headless suite 473 passed; BUG-065/067/068/079/080 guards folded in; BUG-081 (atomic CSV export) deferred to MeasurementsDialog `MS-037`; CI pending push.
 
 ### FM8 — Headless CLI & Local Automation
-- [ ] **MS-030** **Headless CLI (`python -m app.cli`)** — `app/cli.py` (inspect/search/split/merge/rotate/watermark/bates/redact/metadata/export + JSON)
-- [ ] **MS-031** **Shared Automation Tool Registry** — `app/core/automation.py`
-- [ ] **MS-032** **Opt-In Local MCP Server** — `app/mcp_server.py` (stdio, offline, zero telemetry)
+- [x] **MS-030** **Headless CLI (`python -m app.cli`)** *(Win: `07d0c76`; guards `5a03597` BUG-071, `e62fc81` BUG-076)* — `app/cli.py` (inspect/search/split/merge/rotate/watermark/bates/sanitize/optimize/export-text/export-images/metadata + JSON)
+  Zero-Qt `argparse` subcommands; format/DPI and split-range validation happen before creating output dirs; engines close in `finally`. — `7452b96`, `3b020b5`
+- [x] **MS-031** **Shared Automation Tool Registry** *(Win: `56834b0`; guards `bb516ba` BUG-073, `f480dc9` BUG-074)* — `app/core/automation.py`
+  `ToolSpec`/`TOOL_REGISTRY` with 10 tools (inspect, search, export-text, security, signatures, compare, sanitize, optimize, redact, ocr-detect) and required-string/int validation. — `e01e2ba`
+- [x] **MS-032** **Opt-In Local MCP Server** *(Win: `237508a`; guard `7a9cc21` BUG-075)* — `app/mcp_server.py` (stdio, offline, zero telemetry)
+  JSON-RPC 2.0 `initialize`/`ping`/`tools/list`/`tools/call` + envelope validation (version, id type, method). — `6cf4916`
+  - `LNX-017` complete (`7452b96`, `e01e2ba`, `6cf4916`, plus `3b020b5`); headless suite 479 passed; BUG-071/073/074/075/076 guards folded in; CI pending push.
 
 > **Out of Scope:** Cloud accounts, telemetry/analytics, online e-sign servers, cloud-only AI, and WebAssembly/browser ports.
 
@@ -157,9 +161,10 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
 | Area | Windows Edition (`71cd250`) | Linux Edition |
 | --- | --- | --- |
-| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`–`029` (`LNX-011`–`LNX-016`) |
-| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-016`) |
-| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-029` | **Base Phase + `MS-001`..`MS-029` Ported** (`LNX-005`..`LNX-016`); remaining `MS-030`..`MS-032` queued (`LNX-017`+) |
+| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`, `automation`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`–`031` (`LNX-011`–`LNX-017`) |
+| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-017`) |
+| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-032` | **Base Phase + `MS-001`..`MS-032` Ported** (`LNX-005`..`LNX-017`) |
+| Headless (`app/cli.py`, `app/core/automation.py`, `app/mcp_server.py`) | `MS-030`..`MS-032` + `MS-039` | **Ported** (`MS-030`..`MS-032`; `LNX-017`); extended CLI subcommands (`MS-039`) queued |
 | Build & Artifacts | `windows-latest` / `.exe` | `archlinux:latest` / **Both `.AppImage` + `PKGBUILD`** |
 | Printing & Links | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF (`xdg-open`) |
 | Settings Storage | Windows Registry (`QSettings`) | `~/.config/Personal/Personal PDF Suite.conf` (XDG) |
@@ -197,6 +202,11 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 - `714d9aa` (`f59f2fe` `BUG-065`, `8e22319` `BUG-080`) — `document_ops.py` (measurement scale/point strict finite validation)
 - `0b5d55e` (`4982015` `BUG-068`) — `document_ops.py` (`ocr_pdf_tesseract` reuses open document instead of reopening)
 - `64ec640` (`8e22319` `BUG-079`) — `document_ops.py` (required-field validation allows literal `"Off"` text in non-toggle fields)
+- `7452b96` (`5a03597` `BUG-071`) — `app/cli.py` (`export-images` validates format/DPI before creating `out_dir`)
+- `3b020b5` (`e62fc81` `BUG-076`) — `app/cli.py` (`split` validates page ranges before creating `out_dir`)
+- `e01e2ba` (`bb516ba` `BUG-073`, `f480dc9` `BUG-074`) — `app/core/automation.py` (required-string/int validation; `PDFDocumentEngine.close()` in search)
+- `6cf4916` (`7a9cc21` `BUG-075`) — `app/mcp_server.py` (rejects non-2.0 `jsonrpc`, invalid `id` types, and empty/missing `method`)
+- `7452b96` / `3b020b5` (`8fb4330` `BUG-077`) — `app/cli.py` (`search`/`rotate`/`export-images` close engines in `finally`; 1-based compare output deferred until CLI `compare` lands with `MS-039`)
 - `fb240a5` (`WIN-BUG-043`), `43aed9c` (`FEAT-040`), `2c63f33` — `dialogs.py`/`ribbon.py` (SplitDialog `total_pages` guard, shared safe-color helper, font alias selection)
 - `ed85022` (`BUG-038`), `ba70058` — `ligatures.py` (non-string guard & preserve `?`)
 - `6969511` (`BUG-030`), `c875536` (`BUG-026`) — `signature.py` (non-string & threshold guards)
