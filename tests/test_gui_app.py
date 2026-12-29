@@ -7814,6 +7814,63 @@ def test_review_status_and_notes_sidebar_filtering(qtbot):
     assert len(visible_combo) == 1 and "Approved note" in visible_combo[0]
 
 
+def test_outline_editor_dialog_manages_hierarchy(qtbot):
+    from app.ui.dialogs import OutlineEditorDialog
+
+    doc = pymupdf.open()
+    try:
+        doc.new_page()
+        doc.new_page()
+        raw = doc.tobytes()
+    finally:
+        doc.close()
+    dlg = OutlineEditorDialog(raw)
+    qtbot.addWidget(dlg)
+    dlg.title_input.setText("Chapter 1")
+    dlg.page_spin.setValue(1)
+    dlg._add_entry(child=False)
+    dlg.title_input.setText("Section 1.1")
+    dlg.page_spin.setValue(2)
+    dlg._add_entry(child=True)
+    assert dlg.get_toc() == [[1, "Chapter 1", 1], [2, "Section 1.1", 2]]
+    dlg._shift_level(-1)
+    assert dlg.get_toc() == [[1, "Chapter 1", 1], [1, "Section 1.1", 2]]
+    dlg._delete()
+    assert dlg.get_toc() == [[1, "Chapter 1", 1]]
+
+
+def test_main_window_outline_editor_replaces_toc(qtbot, monkeypatch):
+    import app.ui.main_window as mw
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    tab = win.load_sample_pdf()
+    assert tab is not None
+    opened_bytes = []
+
+    class _FakeOutlineDialog:
+        def __init__(self, pdf_bytes, parent=None):
+            opened_bytes.append(pdf_bytes)
+
+        def exec(self):
+            return 1
+
+        def get_toc(self):
+            return [[1, "Aarav Overview", 1], [2, "Priya Details", 2]]
+
+    monkeypatch.setattr(mw, "OutlineEditorDialog", _FakeOutlineDialog)
+    win.open_outline_editor_dialog()
+    assert opened_bytes and opened_bytes[0].startswith(b"%PDF-")
+    assert win.current_tab().engine.get_toc() == [
+        (1, "Aarav Overview", 0),
+        (2, "Priya Details", 1),
+    ]
+    assert win.status_bar.currentMessage() == "Updated document outline"
+    labels = [label for label, _hint, _cb in win._build_command_palette_actions()]
+    assert "Edit Bookmarks / Outline Tree..." in labels
+
+
 def test_zoom_fit_mode_persists_across_restarts(qtbot, _isolate_qsettings):
     w1 = MainWindow()
     qtbot.addWidget(w1)
