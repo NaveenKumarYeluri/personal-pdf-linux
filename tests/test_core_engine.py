@@ -905,6 +905,51 @@ def test_reset_form_fields_preserves_signature_widgets():
         d2.close()
 
 
+def test_search_and_redact_pdf_removes_plain_and_regex_matches():
+    import pymupdf
+    from app.core.document_ops import REDACTION_PATTERN_PRESETS, search_and_redact_pdf
+
+    d = pymupdf.open()
+    try:
+        p = d.new_page()
+        p.insert_text((50, 60), "Contact secret@example.com or keep public info")
+        raw = d.tobytes()
+    finally:
+        d.close()
+
+    out, hits = search_and_redact_pdf(raw, REDACTION_PATTERN_PRESETS["Email"], is_regex=True)
+    assert hits == 1
+    d2 = pymupdf.open(stream=out, filetype="pdf")
+    try:
+        txt = d2[0].get_text("text")
+        assert "secret@example.com" not in txt
+        assert "public" in txt
+    finally:
+        d2.close()
+
+
+def test_search_and_redact_matches_multi_word_regex():
+    import pymupdf
+    from app.core.document_ops import REDACTION_PATTERN_PRESETS, search_and_redact_pdf
+
+    d = pymupdf.open()
+    try:
+        d.new_page().insert_text((50, 60), "Card 4111 2222 3333 4444 keep other")
+        raw = d.tobytes()
+    finally:
+        d.close()
+
+    out, hits = search_and_redact_pdf(raw, REDACTION_PATTERN_PRESETS["Credit Card"], is_regex=True)
+    assert hits == 1
+    d2 = pymupdf.open(stream=out, filetype="pdf")
+    try:
+        txt = d2[0].get_text("text")
+        assert "4111" not in txt and "4444" not in txt
+        assert "keep other" in txt
+    finally:
+        d2.close()
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
