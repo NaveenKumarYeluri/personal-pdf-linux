@@ -371,6 +371,7 @@ class TestSidebarPanel:
         sb.set_engine(eng)
         assert sb.btn_add_bookmark.isEnabled() and sb.btn_refresh_annots.isEnabled()
         assert sb.outline_filter.isEnabled() and sb.annot_filter.isEnabled()
+        assert sb.annot_type_filter.isEnabled()
 
         sb.set_engine(None)
         assert not sb.btn_add_bookmark.isEnabled()

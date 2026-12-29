@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
 
 from app.core.document_ops import PageOp, _clean_pdf_stem, format_bates_label, normalize_bates_config, parse_page_ranges
 from app.core.fonts import available_ui_fonts, resolve_pdf_font_name
+from app.core.models import REVIEW_STATUSES
 from app.core.pdf_engine import PDFDocumentEngine
 from app.core.signature import extract_signature_ink_bytes, render_typed_signature_png
 
@@ -2007,6 +2008,7 @@ class StickyNoteDialog(QDialog):
         author: str = "Personal PDF Suite",
         color_hex: str = "#facc15",
         locked: bool = False,
+        status: str = "None",
         replies: list[dict[str, str]] | None = None,
     ):
         super().__init__(parent)
@@ -2033,6 +2035,12 @@ class StickyNoteDialog(QDialog):
         self.chk_locked.setChecked(bool(locked))
         self.chk_locked.toggled.connect(self._sync_lock_state)
         meta_row.addWidget(self.chk_locked)
+        meta_row.addWidget(QLabel("Status:"))
+        self.status_combo = QComboBox()
+        self.status_combo.addItems(list(REVIEW_STATUSES))
+        safe_status = status if isinstance(status, str) and status in REVIEW_STATUSES else "None"
+        self.status_combo.setCurrentIndex(max(0, self.status_combo.findText(safe_status)))
+        meta_row.addWidget(self.status_combo)
         root.addLayout(meta_row)
 
         self.editor = QTextEdit()
@@ -2139,6 +2147,9 @@ class StickyNoteDialog(QDialog):
 
     def note_html(self) -> str:
         return self.editor.toHtml()
+
+    def note_status(self) -> str:
+        return self.status_combo.currentText()
 
 
 class WordFlowDialog(QDialog):
