@@ -554,6 +554,32 @@ def test_sticky_note_status_and_replies_roundtrip_on_save():
         reopened.close()
 
 
+def test_ensure_annotation_appearance_streams_generates_ap():
+    import pymupdf
+    from app.core.models import StickyNote
+    from app.core.pdf_engine import (
+        PDFDocumentEngine,
+        create_sample_pdf_bytes,
+        ensure_annotation_appearance_streams,
+    )
+
+    eng = PDFDocumentEngine(create_sample_pdf_bytes())
+    try:
+        eng.sticky_notes[0] = [StickyNote(page_idx=0, x=60, y=60, text="AP check")]
+        out = eng.build_final_pdf_bytes()
+    finally:
+        eng.close()
+    doc = pymupdf.open(stream=out, filetype="pdf")
+    try:
+        annots = list(doc[0].annots() or [])
+        assert len(annots) == 1
+        kind, _val = doc.xref_get_key(annots[0].xref, "AP/N")
+        assert kind != "null"
+        assert ensure_annotation_appearance_streams(doc) == 0
+    finally:
+        doc.close()
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()

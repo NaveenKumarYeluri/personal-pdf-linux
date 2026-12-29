@@ -745,6 +745,21 @@ class _PlacedFlowItem:
     is_new_block: bool = False
 
 
+def ensure_annotation_appearance_streams(doc: pymupdf.Document) -> int:
+    """Ensure every annotation in doc has an explicit normal appearance stream (/AP)."""
+    updated = 0
+    for page in doc:
+        for annot in list(page.annots() or []):
+            try:
+                kind, _val = doc.xref_get_key(annot.xref, "AP/N")
+                if kind == "null":
+                    annot.update()
+                    updated += 1
+            except Exception:
+                continue
+    return updated
+
+
 def _transform_image_overlay(
     raw_bytes: bytes, rect: pymupdf.Rect, rot_deg: float, opacity: float
 ) -> tuple[bytes, pymupdf.Rect]:
@@ -2887,6 +2902,7 @@ class PDFDocumentEngine:
                             .replace(")", "\\)")
                         )
                         doc.xref_set_key(annot.xref, "PersonalPDFNoteMeta", f"({escaped})")
+                ensure_annotation_appearance_streams(doc)
 
             if self.bates_config:
                 apply_bates_to_doc(doc, **self.bates_config)
