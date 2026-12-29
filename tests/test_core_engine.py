@@ -423,6 +423,51 @@ def test_list_attachments_guards_invalid_size_metadata(monkeypatch):
         monkeypatch.setattr(pymupdf.Document, "embfile_info", orig_info)
 
 
+def test_sanitize_pdf_strips_metadata_attachments_js_and_annots():
+    from app.core.document_ops import add_attachment, get_metadata, list_attachments, sanitize_pdf
+
+    doc = pymupdf.open()
+    try:
+        p = doc.new_page()
+        p.insert_text((50, 50), "Keep me")
+        p.add_text_annot((80, 80), "Hidden note")
+        doc.set_metadata({"title": "Secret", "author": "Priya Nair"})
+        doc.xref_set_key(doc.pdf_catalog(), "OpenAction", "<</S/JavaScript/JS(app.alert(1))>>")
+        raw = doc.tobytes()
+    finally:
+        doc.close()
+
+    raw = add_attachment(raw, "secret.txt", b"top secret")
+    clean, counts = sanitize_pdf(
+        raw, strip_metadata=True, strip_attachments=True, strip_js=True, strip_annots=True
+    )
+    assert counts["metadata"] >= 2
+    assert counts["attachments"] == 1
+    assert counts["actions"] >= 1
+    assert counts["annots"] == 1
+    assert list_attachments(clean) == []
+    meta = get_metadata(clean)
+    assert not meta["title"] and not meta["author"]
+
+    # Sanitized content stays readable
+    reopened = pymupdf.open(stream=clean, filetype="pdf")
+    try:
+        assert "Keep me" in reopened[0].get_text("text")
+        assert reopened[0].first_annot is None
+        kind, _val = reopened.xref_get_key(reopened.pdf_catalog(), "OpenAction")
+        assert kind == "null"
+    finally:
+        reopened.close()
+
+    # Selective options leave chosen categories intact
+    untouched, zero_counts = sanitize_pdf(
+        raw, strip_metadata=False, strip_attachments=False, strip_js=False, strip_annots=False
+    )
+    assert zero_counts == {"metadata": 0, "attachments": 0, "actions": 0, "annots": 0}
+    assert len(list_attachments(untouched)) == 1
+    assert get_metadata(untouched)["title"] == "Secret"
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()

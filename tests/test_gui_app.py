@@ -7583,6 +7583,68 @@ def test_main_window_attachments_dialog_replaces_document(qtbot, monkeypatch):
     assert "Attachments..." in labels
 
 
+def test_sanitize_dialog_defaults_and_options(qtbot):
+    from app.ui.dialogs import SanitizeDialog
+
+    dlg = SanitizeDialog()
+    qtbot.addWidget(dlg)
+    assert dlg.options() == {
+        "strip_metadata": True,
+        "strip_attachments": True,
+        "strip_js": True,
+        "strip_annots": False,
+    }
+    dlg.chk_annots.setChecked(True)
+    dlg.chk_metadata.setChecked(False)
+    assert dlg.options()["strip_annots"] is True
+    assert dlg.options()["strip_metadata"] is False
+
+
+def test_main_window_sanitize_dialog_rewrites_document(qtbot, monkeypatch):
+    import app.ui.main_window as mw
+    from app.core.document_ops import add_attachment, get_metadata, list_attachments
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = add_attachment(create_sample_pdf_bytes(), "secret.txt", b"top secret")
+    doc = pymupdf.open(stream=raw, filetype="pdf")
+    try:
+        doc.set_metadata({"title": "Confidential", "author": "Rohan Verma"})
+        doc.xref_set_key(doc.pdf_catalog(), "OpenAction", "<</S/JavaScript/JS(app.alert(1))>>")
+        raw = doc.tobytes()
+    finally:
+        doc.close()
+    raw = add_attachment(raw, "secret.txt", b"top secret")
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    tab = win.open_pdf_bytes(raw, "confidential.pdf")
+    assert tab is not None
+
+    class _FakeSanitizeDialog:
+        def __init__(self, parent=None):
+            pass
+
+        def exec(self):
+            return 1
+
+        def options(self):
+            return {
+                "strip_metadata": True,
+                "strip_attachments": True,
+                "strip_js": True,
+                "strip_annots": False,
+            }
+
+    monkeypatch.setattr(mw, "SanitizeDialog", _FakeSanitizeDialog)
+    win.open_sanitize_dialog()
+    engine = win.current_tab().engine
+    assert list_attachments(engine.base_pdf_bytes) == []
+    assert get_metadata(engine.base_pdf_bytes)["title"] == ""
+    assert win.status_bar.currentMessage().startswith("Sanitized document (")
+    labels = [label for label, _hint, _cb in win._build_command_palette_actions()]
+    assert "Sanitize Document..." in labels
+
+
 def test_zoom_fit_mode_persists_across_restarts(qtbot, _isolate_qsettings):
     w1 = MainWindow()
     qtbot.addWidget(w1)
