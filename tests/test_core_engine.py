@@ -617,6 +617,48 @@ def test_crop_pages_applies_margins_and_resets():
         d2.close()
 
 
+def test_get_and_set_page_boxes_roundtrip():
+    from app.core.document_ops import get_page_boxes, set_page_box
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    boxes = get_page_boxes(raw, 0)
+    assert set(boxes) == {"MediaBox", "CropBox", "BleedBox", "TrimBox", "ArtBox"}
+
+    updated = set_page_box(raw, "TrimBox", (10, 15, 500, 700), page_indices=[0])
+    boxes2 = get_page_boxes(updated, 0)
+    assert boxes2["TrimBox"] == (10.0, 15.0, 500.0, 700.0)
+    with pytest.raises(ValueError, match="Unsupported page box"):
+        set_page_box(raw, "InvalidBox", (0, 0, 100, 100))
+
+
+def test_set_page_box_guards_invalid_rect_coords():
+    from app.core.document_ops import set_page_box
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    for bad in (
+        None,
+        (0, 0, 100),
+        (0, 0, float("nan"), 100),
+        (0, 0, float("inf"), 100),
+        (True, 0, 100, 100),
+        ("a", 0, 100, 100),
+    ):
+        with pytest.raises(ValueError, match="Page box"):
+            set_page_box(raw, "TrimBox", bad)  # type: ignore[arg-type]
+
+
+def test_get_page_boxes_guards_invalid_page_idx():
+    from app.core.document_ops import get_page_boxes
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    base = get_page_boxes(raw, 0)
+    for bad in (True, False, "0", None):
+        assert get_page_boxes(raw, bad) == base  # type: ignore[arg-type]
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()

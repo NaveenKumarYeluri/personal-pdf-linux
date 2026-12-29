@@ -7895,6 +7895,30 @@ def test_crop_pages_dialog_guards_invalid_page_args(qtbot):
     assert dlg._current_page_zero == 0
 
 
+def test_page_boxes_dialog_loads_and_computes_size(qtbot):
+    from app.core.pdf_engine import create_sample_pdf_bytes
+    from app.ui.dialogs import PageBoxesDialog
+
+    dlg = PageBoxesDialog(create_sample_pdf_bytes(), current_page_zero=0)
+    qtbot.addWidget(dlg)
+    dlg.box_combo.setCurrentText("TrimBox")
+    dlg.x0_spin.setValue(10)
+    dlg.y0_spin.setValue(20)
+    dlg.x1_spin.setValue(410)
+    dlg.y1_spin.setValue(620)
+    assert dlg.lbl_dims.text() == "400 × 600 pt"
+    assert dlg.selected_box() == ("TrimBox", (10.0, 20.0, 410.0, 620.0))
+
+
+def test_page_boxes_dialog_guards_invalid_page_index(qtbot):
+    from app.core.pdf_engine import create_sample_pdf_bytes
+    from app.ui.dialogs import PageBoxesDialog
+
+    dlg = PageBoxesDialog(create_sample_pdf_bytes(), current_page_zero=True)  # type: ignore[arg-type]
+    qtbot.addWidget(dlg)
+    assert dlg.selected_box()[0] == "MediaBox"
+
+
 def test_zoom_fit_mode_persists_across_restarts(qtbot, _isolate_qsettings):
     w1 = MainWindow()
     qtbot.addWidget(w1)
