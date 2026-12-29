@@ -7989,6 +7989,30 @@ def test_form_field_properties_dialog_edits_widget(qtbot):
     assert info["tooltip"] == "City name" and info["required"] is True
 
 
+def test_add_form_field_dialog_builds_spec(qtbot):
+    from app.ui.dialogs import AddFormFieldDialog
+
+    dlg = AddFormFieldDialog(current_page_zero=2)
+    qtbot.addWidget(dlg)
+    dlg.type_combo.setCurrentText("dropdown")
+    dlg.name_input.setText("Role")
+    dlg.value_input.setText("Admin")
+    dlg.choices_input.setText("Admin, User")
+    dlg.x_spin.setValue(40)
+    dlg.y_spin.setValue(60)
+    dlg.w_spin.setValue(200)
+    dlg.h_spin.setValue(30)
+    spec = dlg.spec()
+    assert spec == {
+        "page_idx": 2,
+        "field_type": "dropdown",
+        "field_name": "Role",
+        "rect": (40.0, 60.0, 240.0, 90.0),
+        "value": "Admin",
+        "choices": ["Admin", "User"],
+    }
+
+
 def test_zoom_fit_mode_persists_across_restarts(qtbot, _isolate_qsettings):
     w1 = MainWindow()
     qtbot.addWidget(w1)

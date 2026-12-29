@@ -824,6 +824,37 @@ def test_update_form_field_properties_guards_page_idx_and_max_len():
     assert get_form_field_details(out)[0]["max_len"] == 0
 
 
+def test_add_form_field_creates_multiple_widget_types():
+    from app.core.document_ops import add_form_field, get_form_field_details
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    raw = add_form_field(raw, 0, "text", "UserName", (50, 50, 200, 75), value="Aarav")
+    raw = add_form_field(raw, 0, "checkbox", "Agree", (50, 90, 70, 110), value="Yes")
+    raw = add_form_field(raw, 0, "dropdown", "Role", (50, 120, 200, 145), choices=["Admin", "User"])
+    raw = add_form_field(raw, 0, "signature", "Sig1", (50, 160, 220, 210))
+    names = {f["name"] for f in get_form_field_details(raw)}
+    assert names == {"UserName", "Agree", "Role", "Sig1"}
+
+
+def test_add_form_field_guards_invalid_rect():
+    from app.core.document_ops import add_form_field
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    for bad in (
+        None,
+        (0, 0, 50),
+        (True, 0, 50, 50),
+        (0, 0, float("nan"), 50),
+        (0, 0, float("inf"), 50),
+        ("a", 0, 50, 50),
+        (10, 10, 12, 12),
+    ):
+        with pytest.raises(ValueError, match="Form field rect"):
+            add_form_field(raw, 0, "text", "F1", bad)  # type: ignore[arg-type]
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
