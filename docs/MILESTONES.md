@@ -86,15 +86,20 @@ Already implemented on Windows (`personal-pdf-windows` @ `71cd250`); port direct
 
 ---
 
-## Phase 3 — Upcoming PdfCraft Features (`LNX-012`, FM3–FM8)
+## Phase 3 — PdfCraft Features (FM3–FM8; `LNX-012` complete)
 
 Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
 ### FM3 — Review, Threaded Comments & Outlines
-- [ ] **MS-011** **Threaded Comment Replies** — `app/core/models.py`, `app/ui/dialogs.py`, `app/ui/sidebar.py`
-- [ ] **MS-012** **Review Status & Notes Filtering** — `app/core/models.py`, `app/ui/sidebar.py` (`None`, `Accepted`, `Rejected`, `Cancelled`, `Completed`)
-- [ ] **MS-013** **Explicit Annotation Appearance Streams (`/AP`)** — `app/core/pdf_engine.py` (faithful rendering in Evince/Okular/Chrome/Acrobat)
-- [ ] **MS-014** **Full Bookmark / Outline Tree Editor** — `app/core/pdf_engine.py`, `app/ui/sidebar.py` (nested children, indent/outdent, reorder, edit target)
+- [x] **MS-011** **Threaded Comment Replies** *(Win: `acf6c82`; guard `2c22400` BUG-049)* — `app/core/models.py`, `app/ui/dialogs.py`, `app/ui/sidebar.py`, `app/ui/page_widget.py`
+  Threaded replies on `StickyNote` in `StickyNoteDialog` and Notes sidebar; persisted/reopened via BUG-053. — `8ccb64c`
+- [x] **MS-012** **Review Status & Notes Filtering** *(Win: `5cd9dea`)* — `app/core/models.py`, `app/ui/sidebar.py` (`None`, `Accepted`, `Rejected`, `Cancelled`, `Completed`)
+  Review status badge + category/status dropdown combined with live text filtering. — `1cfab2b`
+- [x] **MS-013** **Explicit Annotation Appearance Streams (`/AP`)** *(Win: `9542b9e`)* — `app/core/pdf_engine.py` (faithful rendering in Evince/Okular/Chrome/Acrobat)
+  `ensure_annotation_appearance_streams()` updates annotations missing `AP/N` on export. — `3ddf4e9`
+- [x] **MS-014** **Full Bookmark / Outline Tree Editor** *(Win: `40f0e0e`)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py` (nested children, indent/outdent, reorder, edit target)
+  `set_toc_entries()` normalizes levels/bounds; `OutlineEditorDialog` edits hierarchy. — `2915e0d`
+  - `LNX-012` complete (`8ccb64c`, `1cfab2b`, `f162a77`, `3ddf4e9`, `2915e0d`); headless suite 433 passed; BUG-049/BUG-053 guards folded in; CI pending push.
 
 ### FM4 — Page Geometry & Print Production
 - [ ] **MS-015** **Crop Pages Tool** — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/page_widget.py`
@@ -132,9 +137,9 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
 | Area | Windows Edition (`71cd250`) | Linux Edition |
 | --- | --- | --- |
-| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010` (`LNX-011`) |
-| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009` | **Ported** (`MS-004`, `MS-006`–`MS-009`; `LNX-010`/`LNX-011`) |
-| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-010` | **Base Phase + `MS-001`..`MS-010` Ported** (`LNX-005`..`LNX-011`); remaining `MS-011`..`MS-032` queued (`LNX-012`+) |
+| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014` (`LNX-011`/`LNX-012`) |
+| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-012`) |
+| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-014` | **Base Phase + `MS-001`..`MS-014` Ported** (`LNX-005`..`LNX-012`); remaining `MS-015`..`MS-032` queued (`LNX-013`+) |
 | Build & Artifacts | `windows-latest` / `.exe` | `archlinux:latest` / **Both `.AppImage` + `PKGBUILD`** |
 | Printing & Links | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF (`xdg-open`) |
 | Settings Storage | Windows Registry (`QSettings`) | `~/.config/Personal/Personal PDF Suite.conf` (XDG) |
@@ -155,6 +160,8 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 - `6c232d9` (`88cf233` `BUG-047`) — `dialogs.py` (`CommandPaletteDialog._populate` guards non-string queries)
 - `0777d00` (`BUG-044`, `BUG-045`, `BUG-048`) — `document_ops.py` (attachment filename/data/name/size guards in `add_attachment`, `extract_attachment`, `remove_attachment`, `list_attachments`)
 - `2cf4666` (`BUG-046`) — `document_ops.py` (`optimize_pdf` strict numeric guards via `_safe_bates_int`; MuPDF `dpi_threshold > dpi_target` Linux fix)
+- `8ccb64c` (`2c22400` `BUG-049`) — `dialogs.py` (`StickyNoteDialog.__init__` guards non-string text/html/author/color args)
+- `f162a77` (`aa70755` `BUG-053`) — `pdf_engine.py` (persists and restores `StickyNote.status` and `replies` via annotation metadata across save/reopen)
 - `fb240a5` (`WIN-BUG-043`), `43aed9c` (`FEAT-040`), `2c63f33` — `dialogs.py`/`ribbon.py` (SplitDialog `total_pages` guard, shared safe-color helper, font alias selection)
 - `ed85022` (`BUG-038`), `ba70058` — `ligatures.py` (non-string guard & preserve `?`)
 - `6969511` (`BUG-030`), `c875536` (`BUG-026`) — `signature.py` (non-string & threshold guards)
