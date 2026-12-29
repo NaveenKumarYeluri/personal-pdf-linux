@@ -86,7 +86,7 @@ Already implemented on Windows (`personal-pdf-windows` @ `71cd250`); port direct
 
 ---
 
-## Phase 3 — PdfCraft Features (FM3–FM8; `LNX-012`–`LNX-014` complete)
+## Phase 3 — PdfCraft Features (FM3–FM8; `LNX-012`–`LNX-015` complete)
 
 Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
@@ -124,10 +124,15 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
   - `LNX-014` complete (`4d1b24e`, `3710807`, `de00894`, `a130240`); headless suite 458 passed; BUG-055/056/060/063/069 guards folded in; CI pending push.
 
 ### FM6 — Deep Security, Redaction & Digital Signatures
-- [ ] **MS-023** **Search-and-Redact & Multi-Phase Audit** — `app/core/document_ops.py`, `app/ui/dialogs.py` (text/regex hits, remove underlying content + GC)
-- [ ] **MS-024** **Digital Signature Inspector & Verification** — `app/core/document_ops.py`, `app/ui/dialogs.py` (`/Sig` byte-range & modification check)
-- [ ] **MS-025** **Local PKCS#12 (`.pfx`) Digital Signing** — `app/core/document_ops.py`, `app/ui/dialogs.py` (opt-in offline crypto dep; never commit real certs)
-- [ ] **MS-026** **Security & Permissions Inspector / Unlock Save** — `app/core/document_ops.py`, `app/ui/dialogs.py`
+- [x] **MS-023** **Search-and-Redact & Multi-Phase Audit** *(Win: `d11206b`; guard `e5dddd9` BUG-066)* — `app/core/document_ops.py`, `app/ui/main_window.py` (text/regex hits, remove underlying content + GC)
+  `REDACTION_PATTERN_PRESETS` + `search_and_redact_pdf()` (multi-word regex across lines, metadata stripping) and palette action. — `58e79cf`
+- [x] **MS-024** **Digital Signature Inspector & Verification** *(Win: `a5450d3`; guards `f3a763e` BUG-072, `a79cd21` BUG-078)* — `app/core/document_ops.py`, `app/ui/main_window.py` (`/Sig` byte-range & modification check)
+  `inspect_digital_signatures()` handles xref and inline `/V` dicts with monotonic ByteRange validation; palette summary. — `f224b7b`
+- [x] **MS-025** **Local PKCS#12 (`.pfx`) Digital Signing** *(Win: `d5fa86d`)* — `app/core/document_ops.py`, `app/ui/main_window.py` (opt-in offline `pyhanko` dep; never commit real certs)
+  `is_pkcs12_signing_available()` + `sign_pdf_pkcs12()` with temp-file cleanup and graceful missing-backend message. — `93a953e`
+- [x] **MS-026** **Security & Permissions Inspector / Unlock Save** *(Win: `c1bf5d7`; guards `39914d9` BUG-064, `7535041` BUG-070)* — `app/core/document_ops.py`, `app/ui/main_window.py`
+  `inspect_security()` (raw `/Encrypt /P` read) + `unlock_pdf()` (allows unencrypted PDFs with empty/None password). — `4cd39e9`
+  - `LNX-015` complete (`58e79cf`, `f224b7b`, `93a953e`, `4cd39e9`); headless suite 465 passed; BUG-064/066/070/072/078 guards folded in; CI pending push.
 
 ### FM7 — Compare, Local OCR & Calibrated Measurements
 - [ ] **MS-027** **Compare Two PDFs Dialog** — `app/core/document_ops.py`, `app/ui/dialogs.py` (text + visual page-pair diffs)
@@ -147,9 +152,9 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
 | Area | Windows Edition (`71cd250`) | Linux Edition |
 | --- | --- | --- |
-| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`/`015`–`022` (`LNX-011`–`LNX-014`) |
-| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-014`) |
-| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-022` | **Base Phase + `MS-001`..`MS-022` Ported** (`LNX-005`..`LNX-014`); remaining `MS-023`..`MS-032` queued (`LNX-015`+) |
+| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`–`026` (`LNX-011`–`LNX-015`) |
+| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-015`) |
+| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-026` | **Base Phase + `MS-001`..`MS-026` Ported** (`LNX-005`..`LNX-015`); remaining `MS-027`..`MS-032` queued (`LNX-016`+) |
 | Build & Artifacts | `windows-latest` / `.exe` | `archlinux:latest` / **Both `.AppImage` + `PKGBUILD`** |
 | Printing & Links | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF (`xdg-open`) |
 | Settings Storage | Windows Registry (`QSettings`) | `~/.config/Personal/Personal PDF Suite.conf` (XDG) |
@@ -180,6 +185,9 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 - `3710807` (`4c9a0d6` `BUG-055`) — `document_ops.py` (`update_form_field_properties` guards page_idx and non-finite max_len)
 - `de00894` (`c8d9f68` `BUG-063`) — `document_ops.py` (`add_form_field` validates finite rect coords and minimum size)
 - `a130240` (`e4d3d8a` `BUG-069`) — `document_ops.py` (`reset_form_fields` preserves signature widgets/signatures)
+- `4cd39e9` (`39914d9` `BUG-064`, `7535041` `BUG-070`) — `document_ops.py` (`inspect_security` reads raw `/Encrypt /P`; `unlock_pdf` allows unencrypted PDFs with empty/None password)
+- `58e79cf` (`e5dddd9` `BUG-066`) — `document_ops.py` (`search_and_redact_pdf` regex matches multi-word patterns across full lines)
+- `f224b7b` (`f3a763e` `BUG-072`, `a79cd21` `BUG-078`) — `document_ops.py` (`inspect_digital_signatures` supports inline `/V` dict and validates ByteRange start/monotonicity)
 - `fb240a5` (`WIN-BUG-043`), `43aed9c` (`FEAT-040`), `2c63f33` — `dialogs.py`/`ribbon.py` (SplitDialog `total_pages` guard, shared safe-color helper, font alias selection)
 - `ed85022` (`BUG-038`), `ba70058` — `ligatures.py` (non-string guard & preserve `?`)
 - `6969511` (`BUG-030`), `c875536` (`BUG-026`) — `signature.py` (non-string & threshold guards)
