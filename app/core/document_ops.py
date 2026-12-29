@@ -1189,3 +1189,88 @@ def import_form_data(pdf_bytes: bytes, data: bytes, fmt: str = "json") -> tuple[
         return doc.tobytes(deflate=True, garbage=3), updated
     finally:
         doc.close()
+
+
+def get_form_field_details(pdf_bytes: bytes) -> list[dict]:
+    """Return metadata dicts for all interactive form widgets across all pages."""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        fields: list[dict] = []
+        for pno, page in enumerate(doc):
+            for w in page.widgets() or []:
+                flags = int(getattr(w, "field_flags", 0) or 0)
+                fields.append(
+                    {
+                        "page_idx": pno,
+                        "name": str(w.field_name or ""),
+                        "type": str(getattr(w, "field_type_string", "") or ""),
+                        "value": "" if w.field_value is None else str(w.field_value),
+                        "tooltip": str(getattr(w, "field_label", "") or ""),
+                        "required": bool(flags & getattr(pymupdf, "PDF_FIELD_IS_REQUIRED", 2)),
+                        "read_only": bool(flags & getattr(pymupdf, "PDF_FIELD_IS_READ_ONLY", 1)),
+                        "max_len": int(getattr(w, "text_maxlen", 0) or 0),
+                        "choices": list(getattr(w, "choice_values", None) or []),
+                    }
+                )
+        return fields
+    finally:
+        doc.close()
+
+
+def update_form_field_properties(
+    pdf_bytes: bytes,
+    page_idx: int,
+    field_name: str,
+    *,
+    tooltip: str | None = None,
+    value: str | None = None,
+    required: bool | None = None,
+    read_only: bool | None = None,
+    max_len: int | None = None,
+    choices: list[str] | None = None,
+) -> bytes:
+    """Update properties of a named PDF form widget on page_idx."""
+    if isinstance(page_idx, bool) or not isinstance(page_idx, int):
+        return pdf_bytes
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        if not (0 <= page_idx < len(doc)):
+            return pdf_bytes
+        req_flag = getattr(pymupdf, "PDF_FIELD_IS_REQUIRED", 2)
+        ro_flag = getattr(pymupdf, "PDF_FIELD_IS_READ_ONLY", 1)
+        changed = False
+        safe_max_len: int | None = None
+        if max_len is not None:
+            safe_max_len = max(0, _safe_bates_int(max_len, 0))
+        for w in doc[page_idx].widgets() or []:
+            if str(w.field_name or "") != field_name:
+                continue
+            if tooltip is not None:
+                w.field_label = str(tooltip)
+            if value is not None:
+                w.field_value = str(value)
+            flags = int(getattr(w, "field_flags", 0) or 0)
+            if required is not None:
+                flags = (flags | req_flag) if required else (flags & ~req_flag)
+            if read_only is not None:
+                flags = (flags | ro_flag) if read_only else (flags & ~ro_flag)
+            w.field_flags = flags
+            if safe_max_len is not None:
+                w.text_maxlen = safe_max_len
+            if choices is not None and hasattr(w, "choice_values"):
+                try:
+                    w.choice_values = [str(c) for c in choices]
+                except Exception:
+                    pass
+            w.update()
+            if tooltip is not None:
+                doc.xref_set_key(w.xref, "TU", _pdf_ascii_string_literal(str(tooltip)))
+            if required is not None or read_only is not None:
+                doc.xref_set_key(w.xref, "Ff", str(flags))
+            if safe_max_len is not None:
+                doc.xref_set_key(w.xref, "MaxLen", str(safe_max_len))
+            changed = True
+            break
+        return doc.tobytes(deflate=True, garbage=3) if changed else pdf_bytes
+    finally:
+        doc.close()

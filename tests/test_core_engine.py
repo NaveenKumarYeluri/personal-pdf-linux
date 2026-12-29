@@ -774,6 +774,56 @@ def test_fdf_escapes_and_unescapes_multiline_values():
     assert _unescape_pdf_str(esc) == raw
 
 
+def test_form_field_details_and_update_properties():
+    import pymupdf
+    from app.core.document_ops import get_form_field_details, update_form_field_properties
+
+    d = pymupdf.open()
+    try:
+        p = d.new_page()
+        w = pymupdf.Widget()
+        w.field_name = "Email"
+        w.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        w.rect = pymupdf.Rect(50, 50, 220, 75)
+        w.field_value = "priya@example.test"
+        p.add_widget(w)
+        raw = d.tobytes()
+    finally:
+        d.close()
+
+    details = get_form_field_details(raw)
+    assert len(details) == 1 and details[0]["name"] == "Email"
+    updated = update_form_field_properties(
+        raw, 0, "Email", tooltip="Work Email", required=True, read_only=False, max_len=64
+    )
+    after = get_form_field_details(updated)[0]
+    assert after["tooltip"] == "Work Email"
+    assert after["required"] is True
+    assert after["max_len"] == 64
+
+
+def test_update_form_field_properties_guards_page_idx_and_max_len():
+    import pymupdf
+    from app.core.document_ops import get_form_field_details, update_form_field_properties
+
+    d = pymupdf.open()
+    try:
+        p = d.new_page()
+        w = pymupdf.Widget()
+        w.field_name = "Name"
+        w.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        w.rect = pymupdf.Rect(50, 50, 200, 75)
+        p.add_widget(w)
+        raw = d.tobytes()
+    finally:
+        d.close()
+
+    assert update_form_field_properties(raw, True, "Name", tooltip="x") is raw  # type: ignore[arg-type]
+    assert update_form_field_properties(raw, "0", "Name", tooltip="x") is raw  # type: ignore[arg-type]
+    out = update_form_field_properties(raw, 0, "Name", max_len=float("nan"))  # type: ignore[arg-type]
+    assert get_form_field_details(out)[0]["max_len"] == 0
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
