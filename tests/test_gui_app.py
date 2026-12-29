@@ -8104,3 +8104,48 @@ def test_signatures_dialog_lists_fields_and_jumps(qtbot):
     assert "ManagerSig" in dlg.sig_list.item(0).text()
     dlg._on_jump()
     assert dlg.jump_page_idx == 1
+
+
+
+def test_measurements_dialog_lists_removes_and_exports_csv(qtbot):
+    from app.core.models import MeasurementItem
+    from app.ui.dialogs import MeasurementsDialog
+
+    item = MeasurementItem(
+        page_idx=0,
+        kind="distance",
+        points=[(0, 0), (72, 0)],
+        scale_units_per_pt=10.0 / 72.0,
+        unit="ft",
+        label="Span",
+    )
+    dlg = MeasurementsDialog([item])
+    qtbot.addWidget(dlg)
+    assert dlg.lbl_count.text() == "1 measurement(s)"
+    assert "Span: 10.00 ft" in dlg.meas_list.item(0).text()
+    assert "1,distance,Span,10.0000,ft" in dlg.csv_text()
+    dlg.meas_list.setCurrentRow(0)
+    dlg.btn_remove.click()
+    assert dlg.lbl_count.text() == "0 measurement(s)"
+
+
+def test_measurements_dialog_exports_csv_atomically(qtbot, tmp_path, monkeypatch):
+    from app.core import document_ops
+    from app.core.models import MeasurementItem
+    from app.ui.dialogs import MeasurementsDialog, QFileDialog
+
+    out_csv = tmp_path / "m.csv"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **kw: (str(out_csv), "CSV Files (*.csv)"))
+    called: list[str] = []
+    orig = document_ops.write_bytes_atomic
+
+    def _spy(path, data):
+        called.append(str(path))
+        return orig(path, data)
+
+    monkeypatch.setattr(document_ops, "write_bytes_atomic", _spy)
+    dlg = MeasurementsDialog([MeasurementItem(page_idx=0, kind="distance", points=[(0.0, 0.0), (72.0, 0.0)], label="W")])
+    qtbot.addWidget(dlg)
+    dlg._export_csv()
+    assert called == [str(out_csv)]
+    assert out_csv.exists() and "W" in out_csv.read_text(encoding="utf-8")
