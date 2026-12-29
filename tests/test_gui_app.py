@@ -7681,6 +7681,54 @@ def test_save_incremental_current_pdf_preserves_original_file(qtbot, monkeypatch
     assert called == [True]
 
 
+def test_optimize_dialog_estimates_size(qtbot):
+    from app.core.pdf_engine import create_sample_pdf_bytes
+    from app.ui.dialogs import OptimizeDialog
+
+    raw = create_sample_pdf_bytes()
+    dlg = OptimizeDialog(raw)
+    qtbot.addWidget(dlg)
+    assert f"{len(raw):,}" in dlg.lbl_result.text()
+    dlg.btn_preview.click()
+    assert dlg.optimized_bytes is not None
+    assert "saved" in dlg.lbl_result.text()
+
+    # Changing any option invalidates the prior preview
+    dlg.dpi_spin.setValue(120)
+    assert dlg.optimized_bytes is None
+    assert "Original size" in dlg.lbl_result.text()
+    dlg.btn_preview.click()
+    assert dlg.optimized_bytes is not None
+
+
+def test_main_window_optimize_dialog_replaces_document(qtbot, monkeypatch):
+    import app.ui.main_window as mw
+    from app.core.document_ops import optimize_pdf
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    tab = win.load_sample_pdf()
+    assert tab is not None
+    optimized, _orig, opt_sz = optimize_pdf(create_sample_pdf_bytes())
+
+    class _FakeOptimizeDialog:
+        def __init__(self, pdf_bytes, parent=None):
+            self.optimized_bytes = optimized
+
+        def exec(self):
+            return 1
+
+    monkeypatch.setattr(mw, "OptimizeDialog", _FakeOptimizeDialog)
+    win.open_optimize_dialog()
+    assert win.current_tab().engine.page_count == 2
+    assert win.current_tab().engine.base_pdf_bytes == optimized
+    assert win.status_bar.currentMessage().startswith("Optimized PDF:")
+    assert f"{opt_sz:,} bytes" in win.status_bar.currentMessage()
+    labels = [label for label, _hint, _cb in win._build_command_palette_actions()]
+    assert "Optimize / Compress PDF..." in labels
+
+
 def test_zoom_fit_mode_persists_across_restarts(qtbot, _isolate_qsettings):
     w1 = MainWindow()
     qtbot.addWidget(w1)

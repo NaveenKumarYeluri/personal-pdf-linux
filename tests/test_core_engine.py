@@ -468,6 +468,55 @@ def test_sanitize_pdf_strips_metadata_attachments_js_and_annots():
     assert get_metadata(untouched)["title"] == "Secret"
 
 
+def test_optimize_pdf_returns_valid_pdf_and_sizes():
+    from app.core.document_ops import optimize_pdf
+    from app.core.pdf_engine import PDFDocumentEngine, create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    opt, orig_sz, opt_sz = optimize_pdf(raw, image_dpi=120, jpeg_quality=70, garbage=4)
+    assert orig_sz == len(raw)
+    assert opt_sz == len(opt) and opt_sz > 0
+    eng = PDFDocumentEngine(opt)
+    try:
+        assert eng.page_count == 2
+    finally:
+        eng.close()
+
+
+def test_optimize_pdf_guards_invalid_params_and_downsamples_images():
+    from app.core.document_ops import optimize_pdf
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    for bad in (None, True, False, "bad", float("nan"), float("inf")):
+        out, orig_sz, opt_sz = optimize_pdf(
+            raw, image_dpi=bad, jpeg_quality=bad, garbage=bad  # type: ignore[arg-type]
+        )
+        assert orig_sz == len(raw) and opt_sz == len(out) and opt_sz > 0
+
+    # High-DPI noisy image gets genuinely downsampled/recompressed
+    rng = np.random.default_rng(7)
+    arr = rng.integers(0, 256, size=(360, 360, 3), dtype=np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(arr, "RGB").save(buf, format="PNG")
+    doc = pymupdf.open()
+    try:
+        p = doc.new_page(width=72, height=72)
+        p.insert_image(pymupdf.Rect(0, 0, 72, 72), stream=buf.getvalue())
+        img_pdf = doc.tobytes(deflate=True)
+    finally:
+        doc.close()
+
+    opt, orig_sz, opt_sz = optimize_pdf(img_pdf, image_dpi=72, jpeg_quality=60, garbage=4)
+    assert opt_sz < orig_sz
+    checked = pymupdf.open(stream=opt, filetype="pdf")
+    try:
+        images = checked[0].get_images(full=True)
+        assert images and images[0][2] <= 100 and images[0][3] <= 100
+    finally:
+        checked.close()
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
