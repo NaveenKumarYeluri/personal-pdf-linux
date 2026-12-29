@@ -517,6 +517,43 @@ def test_optimize_pdf_guards_invalid_params_and_downsamples_images():
         checked.close()
 
 
+def test_sticky_note_status_and_replies_roundtrip_on_save():
+    from app.core.models import StickyNote
+    from app.core.pdf_engine import PDFDocumentEngine, create_sample_pdf_bytes
+
+    eng = PDFDocumentEngine(create_sample_pdf_bytes())
+    try:
+        eng.sticky_notes[0] = [
+            StickyNote(
+                page_idx=0,
+                x=70,
+                y=90,
+                text="Main note",
+                author="Alice",
+                status="Completed",
+                replies=[
+                    {
+                        "author": "Bob",
+                        "text": "Confirmed! (checked)",
+                        "timestamp": "2026-12-27 00:00",
+                    }
+                ],
+            )
+        ]
+        saved = eng.build_final_pdf_bytes()
+    finally:
+        eng.close()
+    reopened = PDFDocumentEngine(saved)
+    try:
+        notes = reopened.sticky_notes.get(0, [])
+        assert len(notes) == 1
+        assert notes[0].status == "Completed"
+        assert len(notes[0].replies) == 1
+        assert notes[0].replies[0]["text"] == "Confirmed! (checked)"
+    finally:
+        reopened.close()
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
