@@ -86,7 +86,7 @@ Already implemented on Windows (`personal-pdf-windows` @ `71cd250`); port direct
 
 ---
 
-## Phase 3 — PdfCraft Features (FM3–FM8; `LNX-012`–`LNX-015` complete)
+## Phase 3 — PdfCraft Features (FM3–FM8; `LNX-012`–`LNX-016` complete)
 
 Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
@@ -135,9 +135,14 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
   - `LNX-015` complete (`58e79cf`, `f224b7b`, `93a953e`, `4cd39e9`); headless suite 465 passed; BUG-064/066/070/072/078 guards folded in; CI pending push.
 
 ### FM7 — Compare, Local OCR & Calibrated Measurements
-- [ ] **MS-027** **Compare Two PDFs Dialog** — `app/core/document_ops.py`, `app/ui/dialogs.py` (text + visual page-pair diffs)
-- [ ] **MS-028** **Local Offline OCR (Tesseract Backend)** — `app/core/document_ops.py`, `app/ui/dialogs.py` (opt-in `pacman -S tesseract tesseract-data-eng`, graceful fallback)
-- [ ] **MS-029** **Calibrated 2D Measurement Tools & CSV Export** — `app/core/models.py`, `app/ui/page_widget.py`, `app/ui/dialogs.py`
+- [x] **MS-027** **Compare Two PDFs Dialog** *(Win: `7fca69d`; guard `3e8dc9d` BUG-067)* — `app/core/document_ops.py`, `app/ui/main_window.py` (text + visual page-pair diffs)
+  `compare_pdfs()` unified text diffs + raster pixel-diff ratios with byte-input/doc cleanup guards; palette action. — `5cc6ce9`
+- [x] **MS-028** **Local Offline OCR (Tesseract Backend)** *(Win: `015e24f`; guard `4982015` BUG-068)* — `app/core/document_ops.py`, `app/ui/main_window.py` (opt-in `pacman -S tesseract tesseract-data-eng`, graceful fallback)
+  `detect_image_only_pages()`, `is_tesseract_available()`, `ocr_pdf_tesseract()` reusing the open doc; palette action. — `0b5d55e`
+- [x] **MS-029** **Calibrated 2D Measurement Tools & CSV Export** *(Win: `27e8a07`; guards `f59f2fe` BUG-065, `8e22319` BUG-080)* — `app/core/models.py`, `app/core/document_ops.py`
+  `MeasurementItem`, `measure_distance()`, `measure_polyline_perimeter()`, `measure_polygon_area()`, `export_measurements_csv()` with scale/point validation. — `714d9aa`
+  - Also ported form guard `64ec640` (`8e22319` BUG-079 — literal `"Off"` allowed in required text fields).
+  - `LNX-016` complete (`5cc6ce9`, `0b5d55e`, `714d9aa`, plus `64ec640`); headless suite 473 passed; BUG-065/067/068/079/080 guards folded in; BUG-081 (atomic CSV export) deferred to MeasurementsDialog `MS-037`; CI pending push.
 
 ### FM8 — Headless CLI & Local Automation
 - [ ] **MS-030** **Headless CLI (`python -m app.cli`)** — `app/cli.py` (inspect/search/split/merge/rotate/watermark/bates/redact/metadata/export + JSON)
@@ -152,9 +157,9 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
 | Area | Windows Edition (`71cd250`) | Linux Edition |
 | --- | --- | --- |
-| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`–`026` (`LNX-011`–`LNX-015`) |
-| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-015`) |
-| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-026` | **Base Phase + `MS-001`..`MS-026` Ported** (`LNX-005`..`LNX-015`); remaining `MS-027`..`MS-032` queued (`LNX-016`+) |
+| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`–`029` (`LNX-011`–`LNX-016`) |
+| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-016`) |
+| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-029` | **Base Phase + `MS-001`..`MS-029` Ported** (`LNX-005`..`LNX-016`); remaining `MS-030`..`MS-032` queued (`LNX-017`+) |
 | Build & Artifacts | `windows-latest` / `.exe` | `archlinux:latest` / **Both `.AppImage` + `PKGBUILD`** |
 | Printing & Links | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF (`xdg-open`) |
 | Settings Storage | Windows Registry (`QSettings`) | `~/.config/Personal/Personal PDF Suite.conf` (XDG) |
@@ -188,6 +193,10 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 - `4cd39e9` (`39914d9` `BUG-064`, `7535041` `BUG-070`) — `document_ops.py` (`inspect_security` reads raw `/Encrypt /P`; `unlock_pdf` allows unencrypted PDFs with empty/None password)
 - `58e79cf` (`e5dddd9` `BUG-066`) — `document_ops.py` (`search_and_redact_pdf` regex matches multi-word patterns across full lines)
 - `f224b7b` (`f3a763e` `BUG-072`, `a79cd21` `BUG-078`) — `document_ops.py` (`inspect_digital_signatures` supports inline `/V` dict and validates ByteRange start/monotonicity)
+- `5cc6ce9` (`3e8dc9d` `BUG-067`) — `document_ops.py` (`compare_pdfs` validates byte inputs and closes `doc_a` if opening `doc_b` fails)
+- `714d9aa` (`f59f2fe` `BUG-065`, `8e22319` `BUG-080`) — `document_ops.py` (measurement scale/point strict finite validation)
+- `0b5d55e` (`4982015` `BUG-068`) — `document_ops.py` (`ocr_pdf_tesseract` reuses open document instead of reopening)
+- `64ec640` (`8e22319` `BUG-079`) — `document_ops.py` (required-field validation allows literal `"Off"` text in non-toggle fields)
 - `fb240a5` (`WIN-BUG-043`), `43aed9c` (`FEAT-040`), `2c63f33` — `dialogs.py`/`ribbon.py` (SplitDialog `total_pages` guard, shared safe-color helper, font alias selection)
 - `ed85022` (`BUG-038`), `ba70058` — `ligatures.py` (non-string guard & preserve `?`)
 - `6969511` (`BUG-030`), `c875536` (`BUG-026`) — `signature.py` (non-string & threshold guards)
