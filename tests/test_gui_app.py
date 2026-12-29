@@ -8030,3 +8030,24 @@ def test_zoom_fit_mode_persists_across_restarts(qtbot, _isolate_qsettings):
     qtbot.addWidget(w3)
     t3 = w3.load_sample_pdf()
     assert t3 is not None and t3.zoom_mode == "custom" and t3.zoom == 1.0
+
+
+def test_search_redact_dialog_presets_and_preview(qtbot):
+    import pymupdf
+    from app.ui.dialogs import SearchRedactDialog
+
+    d = pymupdf.open()
+    try:
+        d.new_page().insert_text((40, 60), "Email alice@example.com now")
+        raw = d.tobytes()
+    finally:
+        d.close()
+
+    dlg = SearchRedactDialog(raw)
+    qtbot.addWidget(dlg)
+    dlg.preset_combo.setCurrentText("Email")
+    assert dlg.chk_regex.isChecked()
+    dlg.btn_preview.click()
+    assert "1 match(es)" in dlg.lbl_preview.text()
+    dlg._apply_and_accept()
+    assert dlg.redacted_hits == 1 and dlg.redacted_bytes is not None
