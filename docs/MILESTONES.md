@@ -86,7 +86,7 @@ Already implemented on Windows (`personal-pdf-windows` @ `71cd250`); port direct
 
 ---
 
-## Phase 3 — PdfCraft Features (FM3–FM8; `LNX-012` complete)
+## Phase 3 — PdfCraft Features (FM3–FM8; `LNX-012` & `LNX-013` complete)
 
 Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
@@ -102,10 +102,15 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
   - `LNX-012` complete (`8ccb64c`, `1cfab2b`, `f162a77`, `3ddf4e9`, `2915e0d`); headless suite 433 passed; BUG-049/BUG-053 guards folded in; CI pending push.
 
 ### FM4 — Page Geometry & Print Production
-- [ ] **MS-015** **Crop Pages Tool** — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/page_widget.py`
-- [ ] **MS-016** **Page Boxes Inspector & Editor** — `app/core/document_ops.py`, `app/ui/dialogs.py` (`MediaBox`, `CropBox`, `BleedBox`, `TrimBox`, `ArtBox`)
-- [ ] **MS-017** **Resize / Scale Pages** — `app/core/document_ops.py`, `app/ui/dialogs.py` (A4, Letter, Legal, custom pt/mm/in)
-- [ ] **MS-018** **Booklet & N-Up Imposition** — `app/ui/dialogs.py` (`PdfPrintDialog` 2-up, 4-up, folded booklet for CUPS/PDF output)
+- [x] **MS-015** **Crop Pages Tool** *(Win: `8eec449`; guard `447735a` BUG-061)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py`
+  `crop_pages()` margin-based CropBox editing/reset; `CropPagesDialog` scope selection + Reset CropBox. — `710c3ba`
+- [x] **MS-016** **Page Boxes Inspector & Editor** *(Win: `2a9beb1`; guards `53883e1` BUG-054, `39900bb` BUG-057, `dd3e828` BUG-062)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py` (`MediaBox`, `CropBox`, `BleedBox`, `TrimBox`, `ArtBox`)
+  `get_page_boxes()`/`set_page_box()` with strict finite-rect guards; `PageBoxesDialog` inspect/edit. — `afc93af`
+- [x] **MS-017** **Resize / Scale Pages** *(Win: `a7209d8`; guard `56abee1` BUG-059)* — `app/core/document_ops.py`, `app/ui/dialogs.py`, `app/ui/main_window.py` (A4, Letter, Legal, A3, custom pt)
+  `PAGE_SIZE_PRESETS` + `resize_pages()` scaling with aspect preservation; `ResizePagesDialog`. — `fc3274a`
+- [x] **MS-018** **Booklet & N-Up Imposition** *(Win: `4e5ee13`; guard `5f0fbf0` BUG-058)* — `app/core/document_ops.py`, `app/ui/dialogs.py` (`PdfPrintDialog` 2-up, 4-up, folded booklet for CUPS/PDF output)
+  `impose_pages()` + imposition selector updates preview sheet count. — `1c425fb`
+  - `LNX-013` complete (`710c3ba`, `afc93af`, `fc3274a`, `1c425fb`); headless suite 447 passed; BUG-054/057/058/059/061/062 guards folded in; CI pending push.
 
 ### FM5 — Interactive Form Authoring & Data Exchange
 - [ ] **MS-019** **Form Data Import / Export (JSON / FDF / XFDF)** — `app/core/document_ops.py`, `app/ui/dialogs.py`
@@ -137,9 +142,9 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
 | Area | Windows Edition (`71cd250`) | Linux Edition |
 | --- | --- | --- |
-| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014` (`LNX-011`/`LNX-012`) |
-| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-012`) |
-| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-014` | **Base Phase + `MS-001`..`MS-014` Ported** (`LNX-005`..`LNX-012`); remaining `MS-015`..`MS-032` queued (`LNX-013`+) |
+| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`/`015`–`018` (`LNX-011`–`LNX-013`) |
+| `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-013`) |
+| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-018` | **Base Phase + `MS-001`..`MS-018` Ported** (`LNX-005`..`LNX-013`); remaining `MS-019`..`MS-032` queued (`LNX-014`+) |
 | Build & Artifacts | `windows-latest` / `.exe` | `archlinux:latest` / **Both `.AppImage` + `PKGBUILD`** |
 | Printing & Links | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF (`xdg-open`) |
 | Settings Storage | Windows Registry (`QSettings`) | `~/.config/Personal/Personal PDF Suite.conf` (XDG) |
@@ -162,6 +167,10 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 - `2cf4666` (`BUG-046`) — `document_ops.py` (`optimize_pdf` strict numeric guards via `_safe_bates_int`; MuPDF `dpi_threshold > dpi_target` Linux fix)
 - `8ccb64c` (`2c22400` `BUG-049`) — `dialogs.py` (`StickyNoteDialog.__init__` guards non-string text/html/author/color args)
 - `f162a77` (`aa70755` `BUG-053`) — `pdf_engine.py` (persists and restores `StickyNote.status` and `replies` via annotation metadata across save/reopen)
+- `afc93af` (`53883e1` `BUG-054`, `39900bb` `BUG-057`, `dd3e828` `BUG-062`) — `document_ops.py`/`dialogs.py` (page box rect finite guard, `get_page_boxes` page_idx guard, `PageBoxesDialog` page arg guard)
+- `1c425fb` (`5f0fbf0` `BUG-058`) — `document_ops.py` (`impose_pages` rejects non-string mode)
+- `fc3274a` (`56abee1` `BUG-059`) — `document_ops.py` (`resize_pages` guards non-numeric/non-finite dimensions)
+- `710c3ba` (`447735a` `BUG-061`) — `dialogs.py` (`CropPagesDialog` guards invalid total/current page args)
 - `fb240a5` (`WIN-BUG-043`), `43aed9c` (`FEAT-040`), `2c63f33` — `dialogs.py`/`ribbon.py` (SplitDialog `total_pages` guard, shared safe-color helper, font alias selection)
 - `ed85022` (`BUG-038`), `ba70058` — `ligatures.py` (non-string guard & preserve `?`)
 - `6969511` (`BUG-030`), `c875536` (`BUG-026`) — `signature.py` (non-string & threshold guards)
