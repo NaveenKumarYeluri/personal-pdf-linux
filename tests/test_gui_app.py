@@ -7512,6 +7512,77 @@ def test_sidebar_layers_tab_lists_and_toggles_ocg(qtbot):
     assert win._right_rail_tab_buttons[3][0].isChecked()
 
 
+def test_attachments_dialog_lists_and_removes_attachment(qtbot):
+    from app.core.document_ops import add_attachment, list_attachments
+    from app.core.pdf_engine import create_sample_pdf_bytes
+    from app.ui.dialogs import AttachmentsDialog
+
+    raw = add_attachment(create_sample_pdf_bytes(), "info.txt", b"abc123")
+    dlg = AttachmentsDialog(raw)
+    qtbot.addWidget(dlg)
+    assert dlg.lbl_count.text() == "1 attachment(s)"
+    dlg.att_list.setCurrentRow(0)
+    assert dlg.btn_extract.isEnabled() and dlg.btn_remove.isEnabled()
+    dlg.btn_remove.click()
+    assert dlg.lbl_count.text() == "0 attachment(s)"
+    assert dlg.modified_bytes is not None
+    assert list_attachments(dlg.modified_bytes) == []
+
+
+def test_attachments_dialog_adds_and_extracts_files(qtbot, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+    from app.core.document_ops import list_attachments
+    from app.core.pdf_engine import create_sample_pdf_bytes
+    from app.ui.dialogs import AttachmentsDialog
+
+    src = tmp_path / "kaveri-notes.txt"
+    src.write_bytes(b"hello attachment")
+    out = tmp_path / "saved-notes.txt"
+
+    dlg = AttachmentsDialog(create_sample_pdf_bytes())
+    qtbot.addWidget(dlg)
+    assert not dlg.btn_extract.isEnabled() and not dlg.btn_remove.isEnabled()
+
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **kw: (str(src), "All Files (*.*)"))
+    dlg.btn_add.click()
+    assert dlg.lbl_count.text() == "1 attachment(s)"
+    assert dlg.modified_bytes is not None
+    items = list_attachments(dlg.modified_bytes)
+    assert items[0]["name"] == "kaveri-notes.txt" and items[0]["size"] == len(b"hello attachment")
+
+    dlg.att_list.setCurrentRow(0)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **kw: (str(out), "All Files (*.*)"))
+    dlg.btn_extract.click()
+    assert out.read_bytes() == b"hello attachment"
+
+
+def test_main_window_attachments_dialog_replaces_document(qtbot, monkeypatch):
+    import app.ui.main_window as mw
+    from app.core.document_ops import add_attachment, list_attachments
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    tab = win.load_sample_pdf()
+    assert tab is not None
+    updated = add_attachment(create_sample_pdf_bytes(), "brief.txt", b"kaveri")
+
+    class _FakeDialog:
+        def __init__(self, pdf_bytes, parent=None):
+            self.pdf_bytes = pdf_bytes
+            self.modified_bytes = updated
+
+        def exec(self):
+            return 1
+
+    monkeypatch.setattr(mw, "AttachmentsDialog", _FakeDialog)
+    win.open_attachments_dialog()
+    assert list_attachments(win.current_tab().engine.base_pdf_bytes)[0]["name"] == "brief.txt"
+    assert win.status_bar.currentMessage() == "Updated embedded file attachments"
+    labels = [label for label, _hint, _cb in win._build_command_palette_actions()]
+    assert "Attachments..." in labels
+
+
 def test_zoom_fit_mode_persists_across_restarts(qtbot, _isolate_qsettings):
     w1 = MainWindow()
     qtbot.addWidget(w1)

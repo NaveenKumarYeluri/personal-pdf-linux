@@ -682,3 +682,72 @@ def write_bytes_atomic(dest_path: str, data: bytes) -> None:
         except OSError:
             pass
         raise
+
+
+def list_attachments(pdf_bytes: bytes) -> list[dict[str, str | int]]:
+    """Return embedded file attachment entries ({name, size, desc}) inside pdf_bytes."""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        items: list[dict[str, str | int]] = []
+        for name in doc.embfile_names() or []:
+            info = doc.embfile_info(name) or {}
+            if not isinstance(info, dict):
+                info = {}
+            raw_sz = info.get("size")
+            if raw_sz is None:
+                raw_sz = info.get("length")
+            items.append(
+                {
+                    "name": str(name),
+                    "size": max(0, _safe_bates_int(raw_sz, 0)),
+                    "desc": str(info.get("description") or info.get("desc") or ""),
+                }
+            )
+        return items
+    finally:
+        doc.close()
+
+
+def extract_attachment(pdf_bytes: bytes, name: str) -> bytes:
+    """Return raw bytes for a named embedded file attachment."""
+    if not isinstance(name, str) or not name:
+        raise KeyError(f"Attachment not found: {name!r}")
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        if name not in (doc.embfile_names() or []):
+            raise KeyError(f"Attachment not found: {name}")
+        return bytes(doc.embfile_get(name))
+    finally:
+        doc.close()
+
+
+def add_attachment(pdf_bytes: bytes, name: str, data: bytes, desc: str = "") -> bytes:
+    """Embed a file attachment into pdf_bytes (replacing any existing entry with the same name)."""
+    clean_name = os.path.basename(name.strip()) if isinstance(name, str) else ""
+    if not clean_name:
+        raise ValueError("Attachment filename cannot be empty.")
+    if not isinstance(data, (bytes, bytearray)):
+        raise ValueError("Attachment data must be bytes.")
+    clean_desc = desc if isinstance(desc, str) else ""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        if clean_name in (doc.embfile_names() or []):
+            doc.embfile_del(clean_name)
+        doc.embfile_add(clean_name, bytes(data), filename=clean_name, desc=clean_desc)
+        return doc.tobytes(deflate=True, garbage=3)
+    finally:
+        doc.close()
+
+
+def remove_attachment(pdf_bytes: bytes, name: str) -> bytes:
+    """Remove a named embedded file attachment from pdf_bytes."""
+    if not isinstance(name, str) or not name:
+        return pdf_bytes
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        if name not in (doc.embfile_names() or []):
+            return pdf_bytes
+        doc.embfile_del(name)
+        return doc.tobytes(deflate=True, garbage=3)
+    finally:
+        doc.close()

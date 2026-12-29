@@ -346,6 +346,83 @@ def test_flatten_export_image_and_clean_text():
     assert "Aarav Sharma" in extracted
 
 
+def test_attachments_add_list_extract_and_remove():
+    from app.core.document_ops import (
+        add_attachment,
+        extract_attachment,
+        list_attachments,
+        remove_attachment,
+    )
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    assert list_attachments(raw) == []
+
+    with_att = add_attachment(raw, "notes.txt", b"hello world", desc="Sample note")
+    items = list_attachments(with_att)
+    assert len(items) == 1
+    assert items[0]["name"] == "notes.txt" and items[0]["desc"] == "Sample note"
+    assert extract_attachment(with_att, "notes.txt") == b"hello world"
+
+    # Replacing same name does not duplicate
+    replaced = add_attachment(with_att, "notes.txt", b"updated")
+    assert len(list_attachments(replaced)) == 1
+    assert extract_attachment(replaced, "notes.txt") == b"updated"
+
+    removed = remove_attachment(replaced, "notes.txt")
+    assert list_attachments(removed) == []
+    assert extract_attachment(with_att, "notes.txt") == b"hello world"
+
+
+def test_add_attachment_guards_invalid_args():
+    from app.core.document_ops import add_attachment, list_attachments
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    for bad_name in (None, 123, "   "):
+        with pytest.raises(ValueError, match="filename cannot be empty"):
+            add_attachment(raw, bad_name, b"x")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="must be bytes"):
+        add_attachment(raw, "a.txt", "not-bytes")  # type: ignore[arg-type]
+    out = add_attachment(raw, "a.txt", bytearray(b"ok"), desc=123)  # type: ignore[arg-type]
+    assert list_attachments(out)[0]["desc"] == ""
+    # Path components are stripped from attachment filenames
+    nested = add_attachment(raw, "../secret/../folder/a.txt", b"ok")
+    assert list_attachments(nested)[0]["name"] == "a.txt"
+
+
+def test_extract_and_remove_attachment_guard_non_string_name():
+    from app.core.document_ops import extract_attachment, remove_attachment
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    for bad in (None, 123, ""):
+        with pytest.raises(KeyError, match="Attachment not found"):
+            extract_attachment(raw, bad)  # type: ignore[arg-type]
+        assert remove_attachment(raw, bad) is raw  # type: ignore[arg-type]
+    with pytest.raises(KeyError, match="Attachment not found"):
+        extract_attachment(raw, "missing.txt")
+    assert remove_attachment(raw, "missing.txt") is raw
+
+
+def test_list_attachments_guards_invalid_size_metadata(monkeypatch):
+    from app.core.document_ops import add_attachment, list_attachments
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = add_attachment(create_sample_pdf_bytes(), "bad.txt", b"data")
+    orig_info = pymupdf.Document.embfile_info
+
+    def _bad_info(self, name):
+        return {"size": "not-a-num", "length": True, "description": "d"}
+
+    monkeypatch.setattr(pymupdf.Document, "embfile_info", _bad_info)
+    try:
+        items = list_attachments(raw)
+        assert items == [{"name": "bad.txt", "size": 0, "desc": "d"}]
+    finally:
+        monkeypatch.setattr(pymupdf.Document, "embfile_info", orig_info)
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
