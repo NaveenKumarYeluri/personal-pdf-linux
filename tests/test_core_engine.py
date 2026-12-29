@@ -1234,6 +1234,43 @@ def test_cli_export_images_validates_format_and_dpi_before_mkdir(tmp_path):
     assert not out_dir.exists()
 
 
+def test_automation_tool_registry_lists_and_executes(tmp_path):
+    from app.core.automation import execute_tool, list_tools
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    pdf_path = tmp_path / "doc.pdf"
+    pdf_path.write_bytes(create_sample_pdf_bytes())
+
+    names = {t["name"] for t in list_tools()}
+    assert {"pdf_inspect", "pdf_search", "pdf_export_text", "pdf_sanitize", "pdf_redact"} <= names
+
+    res = execute_tool("pdf_inspect", {"pdf": str(pdf_path)})
+    assert res["metadata"]["pageCount"] == 2
+
+    with pytest.raises(KeyError, match="Unknown automation tool"):
+        execute_tool("nonexistent", {})
+    with pytest.raises(ValueError, match="Missing required argument"):
+        execute_tool("pdf_inspect", {})
+
+
+def test_automation_validates_required_strings_and_optimize_ints(tmp_path):
+    from app.core.automation import execute_tool
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    pdf_path = tmp_path / "doc.pdf"
+    out_path = tmp_path / "out.pdf"
+    pdf_path.write_bytes(create_sample_pdf_bytes())
+
+    with pytest.raises(ValueError, match="non-empty string"):
+        execute_tool("pdf_inspect", {"pdf": "   "})
+    with pytest.raises(ValueError, match="non-empty string"):
+        execute_tool("pdf_inspect", {"pdf": 123})
+    with pytest.raises(ValueError, match="must be an integer"):
+        execute_tool("pdf_optimize", {"pdf": str(pdf_path), "out_pdf": str(out_path), "dpi": True})
+    with pytest.raises(ValueError, match="must be an integer"):
+        execute_tool("pdf_optimize", {"pdf": str(pdf_path), "out_pdf": str(out_path), "quality": "high"})
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
