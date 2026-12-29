@@ -7729,6 +7729,47 @@ def test_main_window_optimize_dialog_replaces_document(qtbot, monkeypatch):
     assert "Optimize / Compress PDF..." in labels
 
 
+def test_sticky_note_threaded_replies_in_dialog_and_sidebar(qtbot):
+    from app.core.models import StickyNote
+    from app.ui.dialogs import StickyNoteDialog
+
+    dlg = StickyNoteDialog(text="Root note", author="Alice")
+    qtbot.addWidget(dlg)
+    dlg.reply_input.setText("Looks good")
+    dlg.btn_add_reply.click()
+    assert len(dlg.replies) == 1
+    assert dlg.replies[0]["author"] == "Alice"
+    assert dlg.replies[0]["text"] == "Looks good"
+    assert dlg.reply_list.count() == 1
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    tab = win.load_sample_pdf()
+    assert tab is not None
+    tab.engine.sticky_notes[0] = [
+        StickyNote(page_idx=0, x=40, y=40, text="Check this", replies=dlg.replies)
+    ]
+    win.sidebar.refresh_annotations()
+    texts = [win.sidebar.annot_list.item(i).text() for i in range(win.sidebar.annot_list.count())]
+    assert any("(+1)" in t for t in texts)
+    assert any("↳ Alice: Looks good" in t for t in texts)
+
+
+def test_sticky_note_dialog_guards_non_string_args(qtbot):
+    from app.ui.dialogs import StickyNoteDialog
+
+    dlg = StickyNoteDialog(
+        text=123,  # type: ignore[arg-type]
+        html=["bad"],  # type: ignore[arg-type]
+        author=None,  # type: ignore[arg-type]
+        color_hex=999,  # type: ignore[arg-type]
+    )
+    qtbot.addWidget(dlg)
+    assert dlg.author_input.text() == "Personal PDF Suite"
+    assert dlg.color_hex == "#facc15"
+    assert dlg.note_plain_text() == ""
+
+
 def test_zoom_fit_mode_persists_across_restarts(qtbot, _isolate_qsettings):
     w1 = MainWindow()
     qtbot.addWidget(w1)

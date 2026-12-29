@@ -2431,6 +2431,7 @@ class MainWindow(QMainWindow):
             "shape": eng.shapes,
             "markup": eng.markups,
             "note": eng.sticky_notes,
+            "note_reply": eng.sticky_notes,
             "textbox": eng.text_boxes,
             "stamp": eng.stamps,
             "whiteout": eng.whiteouts,

@@ -1317,6 +1317,7 @@ class PDFPageWidget(QWidget):
             "author": note.author,
             "color_hex": note.color_hex,
             "locked": bool(getattr(note, "locked", False)),
+            "replies": [dict(r) for r in (getattr(note, "replies", None) or []) if isinstance(r, dict)],
         }
 
     def _add_sticky_note_at(self, px: float, py: float) -> None:
@@ -1337,6 +1338,7 @@ class PDFPageWidget(QWidget):
             color_hex=dlg.color_hex,
             html=dlg.note_html(),
             locked=dlg.chk_locked.isChecked(),
+            replies=[dict(r) for r in dlg.replies],
         )
         self.engine.sticky_notes.setdefault(self.page_idx, []).append(note)
         self.selected_item = note
@@ -1362,6 +1364,7 @@ class PDFPageWidget(QWidget):
             author=note.author,
             color_hex=note.color_hex or "#facc15",
             locked=bool(getattr(note, "locked", False)),
+            replies=[dict(r) for r in (getattr(note, "replies", None) or []) if isinstance(r, dict)],
         )
         if not dlg.exec():
             return
@@ -1371,6 +1374,7 @@ class PDFPageWidget(QWidget):
         note.author = dlg.author_input.text().strip() or "Personal PDF Suite"
         note.color_hex = dlg.color_hex
         note.locked = dlg.chk_locked.isChecked()
+        note.replies = [dict(r) for r in dlg.replies]
         new_state = self._note_state_snapshot(note)
         if new_state != old_state:
             self.annotationModified.emit(self.page_idx, "note", note, "note_state", old_state, new_state)

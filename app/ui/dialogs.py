@@ -2007,17 +2007,22 @@ class StickyNoteDialog(QDialog):
         author: str = "Personal PDF Suite",
         color_hex: str = "#facc15",
         locked: bool = False,
+        replies: list[dict[str, str]] | None = None,
     ):
         super().__init__(parent)
         self.setWindowTitle("Edit Sticky Note" if editing else "Add Sticky Note")
         self.resize(540, 360)
-        self.color_hex = color_hex or "#facc15"
+        safe_color = color_hex if isinstance(color_hex, str) and color_hex.strip() else "#facc15"
+        safe_author = author if isinstance(author, str) and author.strip() else "Personal PDF Suite"
+        safe_text = text if isinstance(text, str) else ""
+        safe_html = html if isinstance(html, str) else ""
+        self.color_hex = safe_color
 
         root = QVBoxLayout(self)
 
         meta_row = QHBoxLayout()
         meta_row.addWidget(QLabel("Author:"))
-        self.author_input = QLineEdit(author or "Personal PDF Suite")
+        self.author_input = QLineEdit(safe_author)
         meta_row.addWidget(self.author_input, stretch=1)
         meta_row.addWidget(QLabel("Note Color:"))
         self.btn_note_color = QPushButton()
@@ -2032,15 +2037,36 @@ class StickyNoteDialog(QDialog):
 
         self.editor = QTextEdit()
         self.editor.setPlaceholderText("Type your sticky note here...")
-        if html:
-            self.editor.setHtml(html)
-        elif text:
-            self.editor.setPlainText(text)
+        if safe_html:
+            self.editor.setHtml(safe_html)
+        elif safe_text:
+            self.editor.setPlainText(safe_text)
         self.fmt_bar = _RichFormatToolbar(
             self.editor, self, default_size=11, show_strike=True, show_list=True
         )
         root.addWidget(self.fmt_bar)
         root.addWidget(self.editor, stretch=1)
+
+        self.replies: list[dict[str, str]] = [
+            dict(r) for r in (replies or []) if isinstance(r, dict)
+        ]
+        reply_group = QGroupBox("Replies")
+        rv = QVBoxLayout(reply_group)
+        rv.setContentsMargins(6, 6, 6, 6)
+        self.reply_list = QListWidget()
+        self.reply_list.setMaximumHeight(92)
+        rv.addWidget(self.reply_list)
+        r_row = QHBoxLayout()
+        self.reply_input = QLineEdit()
+        self.reply_input.setPlaceholderText("Add a reply to this thread...")
+        self.reply_input.returnPressed.connect(self._add_reply)
+        self.btn_add_reply = QPushButton("Reply")
+        self.btn_add_reply.clicked.connect(self._add_reply)
+        r_row.addWidget(self.reply_input, stretch=1)
+        r_row.addWidget(self.btn_add_reply)
+        rv.addLayout(r_row)
+        root.addWidget(reply_group)
+        self._refresh_replies()
 
         bottom = QHBoxLayout()
         self.lbl_stats = QLabel()
@@ -2068,11 +2094,39 @@ class StickyNoteDialog(QDialog):
             self.color_hex = c.name()
             _style_color_swatch_btn(self.btn_note_color, self.color_hex)
 
+    def _refresh_replies(self) -> None:
+        self.reply_list.clear()
+        for rep in self.replies:
+            au = str(rep.get("author") or "Reviewer")
+            ts = str(rep.get("timestamp") or "")
+            tx = str(rep.get("text") or "")
+            prefix = f"{au} ({ts}): " if ts else f"{au}: "
+            self.reply_list.addItem(f"{prefix}{tx}")
+
+    def _add_reply(self) -> None:
+        txt = self.reply_input.text().strip()
+        if not txt:
+            return
+        from datetime import datetime, timezone
+
+        ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+        self.replies.append(
+            {
+                "author": self.author_input.text().strip() or "Personal PDF Suite",
+                "text": txt,
+                "timestamp": ts,
+            }
+        )
+        self.reply_input.clear()
+        self._refresh_replies()
+
     def _sync_lock_state(self, locked: bool) -> None:
         self.editor.setReadOnly(locked)
         self.fmt_bar.setEnabled(not locked)
         self.author_input.setEnabled(not locked)
         self.btn_note_color.setEnabled(not locked)
+        self.reply_input.setEnabled(not locked)
+        self.btn_add_reply.setEnabled(not locked)
 
     def _validate_and_accept(self) -> None:
         if not self.note_plain_text():

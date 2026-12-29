@@ -442,13 +442,25 @@ class SidebarPanel(QFrame):
         for pno, notes in sorted(self._engine.sticky_notes.items()):
             for nt in notes:
                 lock_tag = "🔒 " if getattr(nt, "locked", False) else ""
+                replies = [r for r in (getattr(nt, "replies", None) or []) if isinstance(r, dict)]
+                rep_tag = f" (+{len(replies)})" if replies else ""
                 self._add_annot_item(
-                    f"💬 {lock_tag}Note p.{pno + 1}: {nt.text[:32]}",
+                    f"💬 {lock_tag}Note p.{pno + 1}{rep_tag}: {nt.text[:32]}",
                     pno,
                     "note",
                     nt,
                     self._rect_for_payload("note", nt),
                 )
+                for rep in replies:
+                    r_txt = str(rep.get("text") or "")[:28]
+                    r_au = str(rep.get("author") or "Reply")
+                    self._add_annot_item(
+                        f"   ↳ {r_au}: {r_txt}",
+                        pno,
+                        "note_reply",
+                        nt,
+                        self._rect_for_payload("note", nt),
+                    )
         for pno, stps in sorted(self._engine.stamps.items()):
             for stp in stps:
                 if stp.kind == "watermark":
@@ -601,7 +613,7 @@ class SidebarPanel(QFrame):
         menu = QMenu(self)
         act_jump = menu.addAction("Go to Item")
         copy_text = ""
-        if kind in ("note", "textbox", "stamp"):
+        if kind in ("note", "note_reply", "textbox", "stamp"):
             copy_text = str(getattr(payload, "text", "") or getattr(payload, "plain_text", "") or "").strip()
         act_copy = menu.addAction("Copy Text") if copy_text else None
         act_del = menu.addAction("Delete")
@@ -615,13 +627,13 @@ class SidebarPanel(QFrame):
         elif act_copy is not None and chosen is act_copy:
             QApplication.clipboard().setText(copy_text)
         elif chosen is act_del:
-            self.annotationDeleteRequested.emit(pno, kind, payload)
+            self.annotationDeleteRequested.emit(pno, "note" if kind == "note_reply" else kind, payload)
 
     @staticmethod
     def _can_delete_annotation(kind: str, payload: object) -> bool:
         if not kind:
             return False
-        if kind in ("stamp", "textbox", "whiteout", "redact", "note") and getattr(payload, "locked", False):
+        if kind in ("stamp", "textbox", "whiteout", "redact", "note", "note_reply") and getattr(payload, "locked", False):
             return False
         return True
 
@@ -638,7 +650,7 @@ class SidebarPanel(QFrame):
         kind = str(meta.get("kind") or "")
         payload = meta.get("payload")
         if self._can_delete_annotation(kind, payload):
-            self.annotationDeleteRequested.emit(pno, kind, payload)
+            self.annotationDeleteRequested.emit(pno, "note" if kind == "note_reply" else kind, payload)
 
     def _on_add_bookmark(self) -> None:
         if self._engine is None:
