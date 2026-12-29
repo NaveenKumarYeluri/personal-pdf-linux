@@ -406,6 +406,59 @@ class TestSidebarPanel:
         assert sb.tabs.tabText(2) == "Notes"
         eng.close()
 
+    def test_layers_tab_lists_ocg_and_emits_toggle(self, qtbot):
+        import pymupdf
+
+        doc = pymupdf.open()
+        try:
+            p = doc.new_page(width=200, height=200)
+            oc = doc.add_ocg("AnnotationsLayer", on=True)
+            p.draw_rect(pymupdf.Rect(20, 20, 120, 120), fill=(0, 0, 1), oc=oc)
+            raw = doc.tobytes()
+        finally:
+            doc.close()
+
+        sb = SidebarPanel()
+        qtbot.addWidget(sb)
+        events: list[tuple[int, bool]] = []
+        sb.layerToggled.connect(lambda num, vis: events.append((num, vis)))
+        eng = PDFDocumentEngine(raw, "layers.pdf")
+        sb.layerToggled.connect(eng.set_layer_visible)
+        sb.set_engine(eng)
+        assert sb.tabs.tabText(3) == "Layers (1)"
+        assert len(events) == 0  # populating the list must not emit toggles
+        item = sb.layers_list.item(0)
+        assert item.text() == "AnnotationsLayer"
+        assert item.checkState() == Qt.Checked
+
+        item.setCheckState(Qt.Unchecked)
+        assert len(events) == 1 and events[0][1] is False
+        assert eng.get_layers()[0]["on"] == 0
+
+        item.setCheckState(Qt.Checked)
+        assert len(events) == 2 and events[1][1] is True
+        assert eng.get_layers()[0]["on"] == 1
+        sb.refresh_layers()
+        assert sb.layers_list.item(0).checkState() == Qt.Checked
+        assert len(events) == 2
+
+        sb.set_engine(None)
+        assert sb.tabs.tabText(3) == "Layers"
+        assert sb.layers_list.count() == 0
+        eng.close()
+
+    def test_layers_tab_shows_empty_placeholder(self, qtbot):
+        sb = SidebarPanel()
+        qtbot.addWidget(sb)
+        eng = PDFDocumentEngine(create_sample_pdf_bytes(), "sample.pdf")
+        sb.set_engine(eng)
+        assert sb.tabs.tabText(3) == "Layers"
+        assert sb.layers_list.count() == 1
+        assert sb.layers_list.item(0).text() == "No layers in document"
+        assert sb.layers_list.item(0).flags() == Qt.NoItemFlags
+        sb.set_engine(None)
+        eng.close()
+
     def test_outline_items_have_full_title_tooltips_and_filters(self, qtbot):
         sb = SidebarPanel()
         qtbot.addWidget(sb)

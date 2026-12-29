@@ -571,6 +571,7 @@ class MainWindow(QMainWindow):
         self.sidebar.pageActionRequested.connect(self._on_sidebar_page_action)
         self.sidebar.annotationJumpRequested.connect(self._on_sidebar_annot_jump)
         self.sidebar.annotationDeleteRequested.connect(self._on_sidebar_annot_delete)
+        self.sidebar.layerToggled.connect(self._on_layer_toggled)
         self.sidebar.tabs.currentChanged.connect(lambda _idx: self._sync_right_rail_buttons())
 
     def _build_right_nav_rail(self) -> QFrame:
@@ -585,6 +586,7 @@ class MainWindow(QMainWindow):
             ("pages", "Page Thumbnails", 0),
             ("bookmark", "Bookmarks & Outline", 1),
             ("notes", "Annotations & Edits", 2),
+            ("layers", "Document Layers (OCG)", 3),
         ]:
             btn = QPushButton()
             btn.setObjectName("RailBtn")
@@ -1313,6 +1315,15 @@ class MainWindow(QMainWindow):
             self.sidebar.set_current_page(page_idx)
         else:
             self.go_to_page(page_idx)
+
+    def _on_layer_toggled(self, layer_number: int, visible: bool) -> None:
+        tab = self.current_tab()
+        if tab is None:
+            return
+        if tab.engine.set_layer_visible(layer_number, visible):
+            tab.refresh_all_pages()
+            self.sidebar.refresh_thumbnails(force=True)
+            self.status_bar.showMessage(f"Layer {'shown' if visible else 'hidden'}")
 
     def _on_sidebar_annot_delete(self, page_idx: int, kind: str, payload: object) -> None:
         tab = self.current_tab()

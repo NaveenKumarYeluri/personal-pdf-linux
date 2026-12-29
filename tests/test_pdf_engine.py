@@ -519,3 +519,43 @@ def test_engine_get_page_labels_reads_roman_and_prefix_labels():
         assert eng.get_page_labels() == ["i", "ii", "A-1", "A-2"]
     finally:
         eng.close()
+
+
+def test_engine_layers_list_and_toggle_visibility():
+    doc = pymupdf.open()
+    try:
+        p = doc.new_page(width=200, height=200)
+        oc_xref = doc.add_ocg("SecretLayer", on=True)
+        p.draw_rect(pymupdf.Rect(10, 10, 100, 100), fill=(1, 0, 0), oc=oc_xref)
+        raw = doc.tobytes()
+    finally:
+        doc.close()
+
+    eng = PDFDocumentEngine(raw)
+    try:
+        layers = eng.get_layers()
+        assert len(layers) == 1
+        assert layers[0]["text"] == "SecretLayer" and layers[0]["on"] == 1
+        rev_before = eng.get_page_render_revision(0)
+
+        assert eng.set_layer_visible(layers[0]["number"], False) is True
+        assert eng.get_layers()[0]["on"] == 0
+        assert eng.get_page_render_revision(0) > rev_before
+
+        assert eng.set_layer_visible(layers[0]["number"], True) is True
+        assert eng.get_layers()[0]["on"] == 1
+
+        # Strict argument guards (invariant: reject bool / non-int layer numbers)
+        assert eng.set_layer_visible(True, False) is False  # type: ignore[arg-type]
+        assert eng.set_layer_visible(-1, False) is False
+        assert eng.set_layer_visible("0", False) is False  # type: ignore[arg-type]
+    finally:
+        eng.close()
+
+    locked = PDFDocumentEngine(encrypt_pdf_aes256(create_sample_pdf_bytes(), "pw"), "locked.pdf")
+    try:
+        locked.needs_password = True
+        assert locked.get_layers() == []
+        assert locked.set_layer_visible(0, False) is False
+    finally:
+        locked.close()

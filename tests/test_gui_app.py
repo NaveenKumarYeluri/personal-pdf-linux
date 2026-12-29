@@ -7478,6 +7478,40 @@ def test_sidebar_and_ribbon_show_logical_page_labels(qtbot):
     assert "Logical page label: i" in win.ribbon.page_input.toolTip()
 
 
+def test_sidebar_layers_tab_lists_and_toggles_ocg(qtbot):
+    doc = pymupdf.open()
+    try:
+        p = doc.new_page(width=200, height=200)
+        oc = doc.add_ocg("AnnotationsLayer", on=True)
+        p.draw_rect(pymupdf.Rect(20, 20, 120, 120), fill=(0, 0, 1), oc=oc)
+        raw = doc.tobytes()
+    finally:
+        doc.close()
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.show()
+    tab = win.open_pdf_bytes(raw, "layers.pdf")
+    assert tab is not None
+    assert win.sidebar.tabs.tabText(3) == "Layers (1)"
+    item = win.sidebar.layers_list.item(0)
+    assert item.text() == "AnnotationsLayer"
+    assert item.checkState() == Qt.Checked
+
+    item.setCheckState(Qt.Unchecked)
+    assert tab.engine.get_layers()[0]["on"] == 0
+    assert win.status_bar.currentMessage() == "Layer hidden"
+
+    item.setCheckState(Qt.Checked)
+    assert tab.engine.get_layers()[0]["on"] == 1
+    assert win.status_bar.currentMessage() == "Layer shown"
+
+    # The right nav rail exposes the Layers tab as well
+    win._toggle_sidebar_tab(3)
+    assert win.sidebar.isVisible() and win.sidebar.tabs.currentIndex() == 3
+    assert win._right_rail_tab_buttons[3][0].isChecked()
+
+
 def test_zoom_fit_mode_persists_across_restarts(qtbot, _isolate_qsettings):
     w1 = MainWindow()
     qtbot.addWidget(w1)

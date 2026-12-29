@@ -86,7 +86,7 @@ class TestMainWindowBasics:
         assert len(tab.page_widgets) == 2
         assert win.ribbon.page_input.text() == "1"
         assert win.ribbon.lbl_page_total.text() == "/ 2"
-        assert win.sidebar.tabs.count() == 3
+        assert win.sidebar.tabs.count() == 4
         assert win.status_bar.currentMessage().startswith("Opened Sample_Document.pdf (2 pages)")
         assert win.ribbon.btn_save.isEnabled()
 
