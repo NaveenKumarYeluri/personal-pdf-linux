@@ -855,6 +855,56 @@ def test_add_form_field_guards_invalid_rect():
             add_form_field(raw, 0, "text", "F1", bad)  # type: ignore[arg-type]
 
 
+def test_reset_form_fields_and_find_missing_required():
+    from app.core.document_ops import (
+        add_form_field,
+        find_missing_required_fields,
+        get_form_field_details,
+        reset_form_fields,
+        update_form_field_properties,
+    )
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    raw = add_form_field(raw, 0, "text", "ReqField", (50, 50, 200, 75), value="Filled")
+    raw = update_form_field_properties(raw, 0, "ReqField", required=True)
+    assert find_missing_required_fields(raw) == []
+
+    cleared, cnt = reset_form_fields(raw)
+    assert cnt == 1
+    assert get_form_field_details(cleared)[0]["value"] == ""
+    missing = find_missing_required_fields(cleared)
+    assert len(missing) == 1 and missing[0]["name"] == "ReqField"
+
+
+def test_reset_form_fields_preserves_signature_widgets():
+    import pymupdf
+    from app.core.document_ops import add_form_field, reset_form_fields
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = add_form_field(create_sample_pdf_bytes(), 0, "signature", "Sig1", (40, 40, 200, 90))
+    raw = add_form_field(raw, 0, "text", "Note", (40, 110, 200, 135), value="hi")
+    d = pymupdf.open(stream=raw, filetype="pdf")
+    try:
+        for w in d[0].widgets():
+            if w.field_type == pymupdf.PDF_WIDGET_TYPE_SIGNATURE:
+                sx = d.get_new_xref()
+                d.update_object(sx, "<</Type/Sig/Name(Signer)/ByteRange[0 1 2 3]>>")
+                d.xref_set_key(w.xref, "V", f"{sx} 0 R")
+        raw = d.tobytes()
+    finally:
+        d.close()
+    after, cnt = reset_form_fields(raw)
+    assert cnt == 1
+    d2 = pymupdf.open(stream=after, filetype="pdf")
+    try:
+        sig = [w for w in d2[0].widgets() if w.field_type == pymupdf.PDF_WIDGET_TYPE_SIGNATURE][0]
+        v_kind, v_val = d2.xref_get_key(sig.xref, "V")
+        assert v_kind == "xref" and v_val.strip()
+    finally:
+        d2.close()
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
