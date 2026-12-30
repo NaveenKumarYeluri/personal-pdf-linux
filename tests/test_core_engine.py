@@ -1381,3 +1381,24 @@ def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     assert xdg_config_dir() == Path.home() / ".config" / "personal-pdf-suite"
     monkeypatch.setenv("XDG_DATA_HOME", "")
     assert xdg_data_dir() == Path.home() / ".local" / "share" / "personal-pdf-suite"
+
+
+def test_audit_pdf_fonts_lists_used_fonts():
+    import pymupdf
+    from app.core.document_ops import audit_pdf_fonts
+
+    d = pymupdf.open()
+    try:
+        p = d.new_page()
+        p.insert_text((50, 60), "Hello Fonts", fontname="helv")
+        p2 = d.new_page()
+        p2.insert_text((50, 60), "Second", fontname="tiro")
+        raw = d.tobytes()
+    finally:
+        d.close()
+
+    fonts = audit_pdf_fonts(raw)
+    names = {f["name"] for f in fonts}
+    assert any("Helvetica" in n for n in names)
+    assert any("Times" in n for n in names)
+    assert all(isinstance(f["pages"], list) and f["pages"] for f in fonts)
