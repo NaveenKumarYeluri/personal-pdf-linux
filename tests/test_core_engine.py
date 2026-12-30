@@ -1749,3 +1749,17 @@ def test_clean_pdf_stem_strips_path_traversal():
 
     parts = burst_pdf_pages(create_sample_pdf_bytes(), r"..\..\dir\evil.pdf")
     assert [n for n, _b in parts] == ["evil_001.pdf", "evil_002.pdf"]
+
+
+def test_add_link_guards_invalid_args_and_rect():
+    from app.core.document_ops import add_link
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    with pytest.raises(ValueError, match="not both"):
+        add_link(raw, 0, (10, 10, 50, 30), uri="https://a.com", target_page_idx=1)
+    with pytest.raises(ValueError, match="non-empty string"):
+        add_link(raw, 0, (10, 10, 50, 30), uri="   ")
+    for bad in ((True, 0, 50, 50), ("x", 0, 50, 50), (0, 0, float("nan"), 50), (50, 10, 50, 30)):
+        with pytest.raises(ValueError, match="Link rect"):
+            add_link(raw, 0, bad, uri="https://a.com")  # type: ignore[arg-type]
