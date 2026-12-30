@@ -8149,3 +8149,17 @@ def test_measurements_dialog_exports_csv_atomically(qtbot, tmp_path, monkeypatch
     dlg._export_csv()
     assert called == [str(out_csv)]
     assert out_csv.exists() and "W" in out_csv.read_text(encoding="utf-8")
+
+
+
+def test_export_images_dialog_preview_and_scopes(qtbot):
+    from app.ui.dialogs import ExportImagesDialog
+
+    dlg = ExportImagesDialog(total_pages=4, current_page_zero=1, doc_name="report.pdf")
+    qtbot.addWidget(dlg)
+    assert dlg.lbl_preview.text() == "report_page_1.png (4 file(s))"
+    dlg.fmt_combo.setCurrentIndex(1)
+    assert dlg.selected_format() == "jpeg"
+    dlg.scope_combo.setCurrentIndex(1)
+    assert dlg.target_page_indices() == [1]
+    assert dlg.lbl_preview.text() == "report_page_2.jpeg (1 file(s))"
