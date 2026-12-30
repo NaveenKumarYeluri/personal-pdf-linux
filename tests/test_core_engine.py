@@ -1823,3 +1823,17 @@ def test_export_annotations_markdown_normalizes_cr_newlines():
 
     md = str(export_annotations_summary(raw, fmt="markdown"))
     assert "Line1 Line2 Line3" in md
+
+
+def test_automation_validates_optional_boolean_and_integer_types(tmp_path):
+    from app.core.automation import execute_tool
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    p = tmp_path / "b.pdf"
+    out = tmp_path / "o.pdf"
+    p.write_bytes(create_sample_pdf_bytes())
+
+    with pytest.raises(ValueError, match="must be a boolean"):
+        execute_tool("pdf_search", {"pdf": str(p), "query": "a", "case_sensitive": "no"})
+    with pytest.raises(ValueError, match="must be an integer"):
+        execute_tool("pdf_optimize", {"pdf": str(p), "out_pdf": str(out), "dpi": "150"})
