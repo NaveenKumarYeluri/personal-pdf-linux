@@ -4,7 +4,7 @@
 
 - **Upstream Windows Reference:** [personal-pdf-windows](https://github.com/NaveenKumarYeluri/personal-pdf-windows) (audited at **`71cd250`**)
 - **Feature Reference:** [storytold/pdfcraft](https://github.com/storytold/pdfcraft) (offline-first, zero telemetry)
-- **Execution Order:** **(1) Completed Core** -> **(2) Phase 1: Existing Windows Base App (`488fa0a`)** -> **(3) Phase 2: Newly Added Windows Features (`71cd250`, `MS-001`..`MS-010`)** -> **(4) Phase 3: Upcoming PdfCraft Features (`MS-011`..`MS-032`)**.
+- **Execution Order:** **(1) Completed Core** -> **(2) Phase 1: Existing Windows Base App (`488fa0a`)** -> **(3) Phase 2: Newly Added Windows Features (`71cd250`, `MS-001`..`MS-010`)** -> **(4) Phase 3: PdfCraft Features (`MS-011`..`MS-050`)**.
 
 > **Update Rule:** When completing a task, flip `[ ]` to `[x]`, append the exact Linux commit hash (e.g., ``(`abc1234`)``), and mirror bug fixes in the **Bugs** section below.
 
@@ -86,7 +86,7 @@ Already implemented on Windows (`personal-pdf-windows` @ `71cd250`); port direct
 
 ---
 
-## Phase 3 — PdfCraft Features (FM3–FM8; `LNX-012`–`LNX-017` complete)
+## Phase 3 — PdfCraft Features (FM3–FM10; `LNX-012`–`LNX-019` complete)
 
 Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
@@ -151,7 +151,49 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
   `ToolSpec`/`TOOL_REGISTRY` with 10 tools (inspect, search, export-text, security, signatures, compare, sanitize, optimize, redact, ocr-detect) and required-string/int validation. — `e01e2ba`
 - [x] **MS-032** **Opt-In Local MCP Server** *(Win: `237508a`; guard `7a9cc21` BUG-075)* — `app/mcp_server.py` (stdio, offline, zero telemetry)
   JSON-RPC 2.0 `initialize`/`ping`/`tools/list`/`tools/call` + envelope validation (version, id type, method). — `6cf4916`
-  - `LNX-017` complete (`7452b96`, `e01e2ba`, `6cf4916`, plus `3b020b5`); headless suite 479 passed; BUG-071/073/074/075/076 guards folded in; CI pending push.
+  - `LNX-017` complete (`7452b96`, `e01e2ba`, `6cf4916`, plus `3b020b5`); headless suite 480 passed; BUG-071/073/074/075/076 guards folded in; CI pending push.
+
+### FM9 — Dedicated GUI Dialogs & Workflow Polish
+- [x] **MS-033** **Search & Redact Dialog** *(Win: `38a3f8d`)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  `SearchRedactDialog` with PII regex presets (`Custom`, `Email`, `US SSN`, `Phone`, `Credit Card`), regex/case toggles, preview match count, and metadata-strip option. — `bf2a467`
+- [x] **MS-034** **Compare PDFs Dialog** *(Win: `8c10845`)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  `CompareDialog` with comparison picker, changed-page summary, per-page visual diff list, unified text diff viewer, and jump-to-page. — `9ece8bf`
+- [x] **MS-035** **Security & Permissions Dialog** *(Win: `b83cfa2`)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  `SecurityDialog` showing encryption/permission flags with password-authenticated unlock and document replacement. — `f61facf`
+- [x] **MS-036** **Digital Signatures Dialog** *(Win: `4a9bb65`)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  `SignaturesDialog` listing `/Sig` fields with signer, reason, coverage, and jump-to-page action. — `e667cc7`
+- [x] **MS-037** **Calibrated Measurements Dialog** *(Win: `4d7b155`; guard `7f6aef9` BUG-081)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  `MeasurementsDialog` listing/removing calibrated distance/perimeter/area items with scale presets and atomic CSV export. — `0f7e93d`
+- [x] **MS-038** **Export Images Dialog** *(Win: `3426665`)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  `ExportImagesDialog` configuring DPI (`72`–`600`), format (`PNG`/`JPEG`), page scope (`All`/`Current`/`Custom Range`), and filename preview. — `fc2551e`
+- [x] **MS-039** **Extended Headless CLI Subcommands** *(Win: `165b148`; guard `8fb4330` BUG-077)* — `app/cli.py`
+  Added `compare`, `redact`, `security`, `signatures`, `unlock`, `crop`, `resize`, `impose`, and `ocr-detect`; compare prints 1-based changed pages. — `835dac1`
+- [x] **MS-040** **Organizer Extract Count & Ribbon Color Helper** *(Win: `82ce495`)* — `app/ui/dialogs.py`, `app/ui/ribbon.py`
+  `OrganizerDialog` `Extract Selected` count/tooltip and shared `_safe_qcolor` helper already present from base-phase ports (`4cff12d`, `43aed9c`); verified with existing tests.
+  - `LNX-018` complete (`bf2a467`, `9ece8bf`, `f61facf`, `e667cc7`, `0f7e93d`, `fc2551e`, `835dac1`, plus `b2b12a7` BUG-082); BUG-077/081/082 guards folded in; CI pending push.
+
+### FM10 — Document Auditing, Links, Images, Annotations & Export Reports
+- [x] **MS-041** **Font Usage Audit (`audit_pdf_fonts`)** *(Win: `9a93b20`)* — `app/core/document_ops.py`
+  Deduplicated font records with name, type, encoding, embedding status, subset flag, and page indices. — `2fedcbc`
+- [x] **MS-042** **Embedded Image Extractor (`list_embedded_images`, `extract_embedded_images`)** *(Win: `dcacf81`)* — `app/core/document_ops.py`
+  Lists deduplicated image XObjects and extracts raw/PNG bytes. — `653a200`
+- [x] **MS-043** **Hyperlink Inspector & Manager (`list_links`, `add_link`, `remove_link`)** *(Win: `5a3c737`)* — `app/core/document_ops.py`
+  Lists URI/GoTo/launch/named links, adds URI or page links, and removes by index with strict rect/page guards. — `a16f5f1`
+- [x] **MS-044** **Annotation Summary Export (`export_annotations_summary`)** *(Win: `2238e0b`)* — `app/core/document_ops.py`
+  Structured records plus JSON, Markdown, and RFC-4180 CSV output. — `f5318f1`
+- [x] **MS-045** **Bookmark / Outline JSON & Markdown Export/Import** *(Win: `3f9e02f`)* — `app/core/document_ops.py`
+  `export_toc_json`, `export_toc_markdown`, and `import_toc_json` over `set_toc_entries`. — `e45e0bb`
+- [x] **MS-046** **Auto-Generate Bookmarks from Headings (`auto_generate_toc`)** *(Win: `1c03b17`)* — `app/core/document_ops.py`
+  Heuristic larger-heading detector building hierarchical `[level, title, page]` entries with strict `min_ratio`/`max_levels` validation. — `2b1f0a0`
+- [x] **MS-047** **Document Audit & Fonts Inspector Dialog (`DocumentAuditDialog`)** *(Win: `87936c1`)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Tabbed Fonts/Images/Links auditor with image extraction to folder and jump-to-link page. — `3cb2b5a`
+- [x] **MS-048** **Annotations Summary Export Dialog (`AnnotationSummaryDialog`)** *(Win: `de82945`)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Annotation preview with type counts and atomic Markdown/CSV/JSON export. — `2ec6e50`
+- [x] **MS-049** **Expand Automation Registry & CLI (`fonts`, `images`, `links`, `annots`, `toc-export`, `auto-toc`)** *(Win: `17d540d`)* — `app/core/automation.py`, `app/cli.py`
+  Six new automation tools (`pdf_fonts`, `pdf_images`, `pdf_links`, `pdf_annots`, `pdf_toc_export`, `pdf_auto_toc`) and matching CLI subcommands. — `7be78e7`
+- [x] **MS-050** **Redaction Dry-Run Counter & Bates Removal Helper** *(Win: `b72e655`)* — `app/core/document_ops.py`, `app/ui/dialogs.py`
+  `list_redaction_hits` dry-run matcher reused by `SearchRedactDialog._preview_matches` and `remove_bates_numbering`. — `9d806a9`
+  - `LNX-019` complete (`2fedcbc`, `653a200`, `a16f5f1`, `f5318f1`, `e45e0bb`, `2b1f0a0`, `3cb2b5a`, `2ec6e50`, `7be78e7`, `9d806a9`); full headless suite 498 passed; CI pending push.
 
 > **Out of Scope:** Cloud accounts, telemetry/analytics, online e-sign servers, cloud-only AI, and WebAssembly/browser ports.
 
@@ -161,10 +203,10 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
 | Area | Windows Edition (`71cd250`) | Linux Edition |
 | --- | --- | --- |
-| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`, `automation`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`–`031` (`LNX-011`–`LNX-017`) |
+| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`, `automation`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`–`031`/`041`–`046`/`050` (`LNX-011`–`LNX-019`) |
 | `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-017`) |
-| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-032` | **Base Phase + `MS-001`..`MS-032` Ported** (`LNX-005`..`LNX-017`) |
-| Headless (`app/cli.py`, `app/core/automation.py`, `app/mcp_server.py`) | `MS-030`..`MS-032` + `MS-039` | **Ported** (`MS-030`..`MS-032`; `LNX-017`); extended CLI subcommands (`MS-039`) queued |
+| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-050` | **Base Phase + `MS-001`..`MS-050` Ported** (`LNX-005`..`LNX-019`) |
+| Headless (`app/cli.py`, `app/core/automation.py`, `app/mcp_server.py`) | `MS-030`..`MS-032` + `MS-039` + `MS-049` | **Ported** (`MS-030`..`MS-032`, `MS-039`, `MS-049`; `LNX-017`–`LNX-019`) |
 | Build & Artifacts | `windows-latest` / `.exe` | `archlinux:latest` / **Both `.AppImage` + `PKGBUILD`** |
 | Printing & Links | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF (`xdg-open`) |
 | Settings Storage | Windows Registry (`QSettings`) | `~/.config/Personal/Personal PDF Suite.conf` (XDG) |
@@ -206,7 +248,9 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 - `3b020b5` (`e62fc81` `BUG-076`) — `app/cli.py` (`split` validates page ranges before creating `out_dir`)
 - `e01e2ba` (`bb516ba` `BUG-073`, `f480dc9` `BUG-074`) — `app/core/automation.py` (required-string/int validation; `PDFDocumentEngine.close()` in search)
 - `6cf4916` (`7a9cc21` `BUG-075`) — `app/mcp_server.py` (rejects non-2.0 `jsonrpc`, invalid `id` types, and empty/missing `method`)
-- `7452b96` / `3b020b5` (`8fb4330` `BUG-077`) — `app/cli.py` (`search`/`rotate`/`export-images` close engines in `finally`; 1-based compare output deferred until CLI `compare` lands with `MS-039`)
+- `7452b96` / `3b020b5` / `835dac1` (`8fb4330` `BUG-077`) — `app/cli.py` (`search`/`rotate`/`export-images` close engines in `finally`; CLI `compare` prints 1-based changed pages)
+- `0f7e93d` (`7f6aef9` `BUG-081`) — `dialogs.py` (`MeasurementsDialog` exports CSV atomically via `write_bytes_atomic`)
+- `b2b12a7` (`4e65cdf` `BUG-082`) — `main_window.py` (removed unused dialog-moved imports: `compare_pdfs`, `inspect_digital_signatures`, `inspect_security`, `search_and_redact_pdf`)
 - `fb240a5` (`WIN-BUG-043`), `43aed9c` (`FEAT-040`), `2c63f33` — `dialogs.py`/`ribbon.py` (SplitDialog `total_pages` guard, shared safe-color helper, font alias selection)
 - `ed85022` (`BUG-038`), `ba70058` — `ligatures.py` (non-string guard & preserve `?`)
 - `6969511` (`BUG-030`), `c875536` (`BUG-026`) — `signature.py` (non-string & threshold guards)
