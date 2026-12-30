@@ -8356,3 +8356,70 @@ def test_corner_stamp_dialog_rejects_invalid_color(qtbot, monkeypatch):
     dlg._apply_stamp()
     assert dlg.modified_bytes is None
     assert warned and "Invalid color" in warned[0]
+
+
+def test_extract_pages_dialog_extracts_range(qtbot):
+    import pymupdf
+    from app.core.pdf_engine import create_sample_pdf_bytes
+    from app.ui.dialogs import ExtractPagesDialog
+
+    dlg = ExtractPagesDialog(create_sample_pdf_bytes(), 2)
+    qtbot.addWidget(dlg)
+    dlg.range_input.setText("2")
+    assert "1 page(s)" in dlg.lbl_preview.text()
+    dlg._do_extract()
+    assert dlg.extracted_bytes is not None
+    d = pymupdf.open(stream=dlg.extracted_bytes, filetype="pdf")
+    try:
+        assert len(d) == 1
+    finally:
+        d.close()
+
+
+def test_add_margins_dialog_pads_pages(qtbot):
+    import pymupdf
+    from app.core.pdf_engine import create_sample_pdf_bytes
+    from app.ui.dialogs import AddMarginsDialog
+
+    raw = create_sample_pdf_bytes()
+    d0 = pymupdf.open(stream=raw, filetype="pdf")
+    try:
+        orig_w, orig_h = d0[0].rect.width, d0[0].rect.height
+    finally:
+        d0.close()
+
+    dlg = AddMarginsDialog(raw)
+    qtbot.addWidget(dlg)
+    dlg.left_spin.setValue(20)
+    dlg.right_spin.setValue(20)
+    dlg.top_spin.setValue(10)
+    dlg.bottom_spin.setValue(10)
+    dlg._apply_margins()
+    assert dlg.modified_bytes is not None
+    d1 = pymupdf.open(stream=dlg.modified_bytes, filetype="pdf")
+    try:
+        assert abs(d1[0].rect.width - (orig_w + 40.0)) < 1.0
+        assert abs(d1[0].rect.height - (orig_h + 20.0)) < 1.0
+    finally:
+        d1.close()
+
+
+def test_main_window_verify_integrity_and_strip_metadata_actions(qtbot, monkeypatch):
+    from app.core.document_ops import get_metadata, update_metadata
+    from app.core.pdf_engine import create_sample_pdf_bytes
+    from app.ui.main_window import MainWindow, QMessageBox
+
+    info_msgs: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _p, _t, msg: info_msgs.append(str(msg)))
+    win = MainWindow()
+    qtbot.addWidget(win)
+    raw = update_metadata(create_sample_pdf_bytes(), {"title": "StripMe"})
+    win.open_pdf_bytes(raw, "test.pdf")
+
+    win.verify_current_pdf_integrity()
+    assert info_msgs and "PDF OK" in info_msgs[-1]
+
+    win.strip_current_pdf_metadata()
+    tab = win.current_tab()
+    assert tab is not None
+    assert get_metadata(tab.engine.build_final_pdf_bytes())["title"] == ""

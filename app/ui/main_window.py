@@ -88,6 +88,7 @@ from app.core.pdf_engine import (
 )
 from app.ui.dialogs import (
     AddFormFieldDialog,
+    AddMarginsDialog,
     AnnotationSummaryDialog,
     AttachmentsDialog,
     BatesDialog,
@@ -97,6 +98,7 @@ from app.ui.dialogs import (
     CropPagesDialog,
     DocumentAuditDialog,
     ExportImagesDialog,
+    ExtractPagesDialog,
     FindReplaceDialog,
     FormFieldPropertiesDialog,
     InterleaveDialog,
@@ -3324,6 +3326,10 @@ class MainWindow(QMainWindow):
             ("Corner / Margin Text Stamp...", "Pages", self.open_corner_stamp_dialog),
             ("Remove Blank Pages", "Pages", self.remove_blank_pages_action),
             ("Burst PDF to Single Pages...", "Split", self.open_burst_pdf_dialog),
+            ("Extract Pages to New Tab...", "Pages", self.open_extract_pages_dialog),
+            ("Add Page Margins / Padding...", "Pages", self.open_add_margins_dialog),
+            ("Verify PDF Integrity", "Document", self.verify_current_pdf_integrity),
+            ("Strip Metadata & XMP", "Security", self.strip_current_pdf_metadata),
             ("Run Local OCR (Tesseract)", "OCR", self.run_local_ocr),
             ("Calibrated Measurements...", "Tools", self.open_measurements_dialog),
             ("Optimize / Compress PDF...", "Save", self.open_optimize_dialog),
@@ -3599,6 +3605,53 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Burst PDF", f"Could not write single-page PDFs:\n{err}")
             return
         self.status_bar.showMessage(f"Burst {len(parts)} page(s) to {out_dir}")
+
+    def open_extract_pages_dialog(self) -> None:
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Extract Pages", "Please open a PDF document first.")
+            return
+        dlg = ExtractPagesDialog(tab.engine.build_final_pdf_bytes(), tab.engine.page_count, parent=self)
+        if dlg.exec() == ExtractPagesDialog.Accepted and dlg.extracted_bytes:
+            stem = self._document_stem(tab.engine.name)
+            self.open_pdf_bytes(dlg.extracted_bytes, f"{stem}_extracted.pdf")
+            self.status_bar.showMessage("Opened extracted pages in new tab")
+
+    def open_add_margins_dialog(self) -> None:
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Add Margins", "Please open a PDF document first.")
+            return
+        dlg = AddMarginsDialog(tab.engine.build_final_pdf_bytes(), parent=self)
+        if dlg.exec() == AddMarginsDialog.Accepted and dlg.modified_bytes:
+            self._replace_tab_document(tab, dlg.modified_bytes)
+            self.status_bar.showMessage("Added padding margins to all pages")
+
+    def verify_current_pdf_integrity(self) -> None:
+        from app.core.document_ops import verify_pdf_integrity
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Verify Integrity", "Please open a PDF document first.")
+            return
+        rep = verify_pdf_integrity(tab.engine.build_final_pdf_bytes())
+        if rep["ok"]:
+            msg = f"PDF OK — {rep['page_count']} page(s), {rep['xref_count']} xrefs."
+            self.status_bar.showMessage(msg)
+            QMessageBox.information(self, "Verify PDF Integrity", msg)
+        else:
+            QMessageBox.warning(self, "Verify PDF Integrity", "\n".join(rep["errors"]))
+
+    def strip_current_pdf_metadata(self) -> None:
+        from app.core.document_ops import strip_pdf_metadata
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Strip Metadata", "Please open a PDF document first.")
+            return
+        cleaned = strip_pdf_metadata(tab.engine.build_final_pdf_bytes())
+        self._replace_tab_document(tab, cleaned)
+        self.status_bar.showMessage("Cleared document metadata and XMP stream")
 
     def open_document_audit_dialog(self) -> None:
         tab = self.current_tab()

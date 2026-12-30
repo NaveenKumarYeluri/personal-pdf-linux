@@ -4327,3 +4327,95 @@ class CornerStampDialog(QDialog):
             QMessageBox.warning(self, "Corner Stamp", str(err))
             return
         self.accept()
+
+
+
+class ExtractPagesDialog(QDialog):
+    """Select page ranges (e.g. '1-2, 4') and extract them into a new PDF buffer."""
+
+    def __init__(self, pdf_bytes: bytes, total_pages: int, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setWindowTitle("Extract Pages")
+        self.resize(390, 170)
+        self._pdf_bytes = pdf_bytes
+        self._total = 1 if isinstance(total_pages, bool) or not isinstance(total_pages, int) else max(1, total_pages)
+        self.extracted_bytes: bytes | None = None
+        form = QFormLayout(self)
+
+        self.range_input = QLineEdit(f"1-{self._total}")
+        self.lbl_preview = QLabel(f"{self._total} page(s) selected")
+        self.lbl_preview.setStyleSheet("font-size: 11px; color: #64748b;")
+        self.range_input.textChanged.connect(self._update_preview)
+
+        form.addRow(f"Page Ranges (1–{self._total}):", self.range_input)
+        form.addRow("Selection:", self.lbl_preview)
+        form.addRow(_make_ok_cancel_buttons(self._do_extract, self.reject, "Extract"))
+
+    def _selected_indices(self) -> list[int]:
+        ranges = parse_page_ranges(self.range_input.text(), self._total)
+        out: list[int] = []
+        for s, e in ranges:
+            out.extend(range(s - 1, e))
+        return out
+
+    def _update_preview(self) -> None:
+        try:
+            idxs = self._selected_indices()
+        except ValueError:
+            self.lbl_preview.setText("Invalid page range")
+            return
+        self.lbl_preview.setText(f"{len(idxs)} page(s) selected")
+
+    def _do_extract(self) -> None:
+        from app.core.document_ops import extract_pdf_pages
+
+        try:
+            idxs = self._selected_indices()
+            self.extracted_bytes = extract_pdf_pages(self._pdf_bytes, idxs)
+        except ValueError as err:
+            QMessageBox.warning(self, "Extract Pages", str(err))
+            return
+        self.accept()
+
+
+class AddMarginsDialog(QDialog):
+    """Add white padding margins (pt) around all pages while preserving vector content."""
+
+    def __init__(self, pdf_bytes: bytes, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setWindowTitle("Add Page Margins / Padding")
+        self.resize(360, 220)
+        self._pdf_bytes = pdf_bytes
+        self.modified_bytes: bytes | None = None
+        form = QFormLayout(self)
+
+        self.left_spin = QSpinBox()
+        self.top_spin = QSpinBox()
+        self.right_spin = QSpinBox()
+        self.bottom_spin = QSpinBox()
+        for sb in (self.left_spin, self.top_spin, self.right_spin, self.bottom_spin):
+            sb.setRange(0, 300)
+            sb.setValue(18)
+            sb.setSuffix(" pt")
+
+        form.addRow("Left:", self.left_spin)
+        form.addRow("Top:", self.top_spin)
+        form.addRow("Right:", self.right_spin)
+        form.addRow("Bottom:", self.bottom_spin)
+        form.addRow(_make_ok_cancel_buttons(self._apply_margins, self.reject, "Add Margins"))
+
+    def _apply_margins(self) -> None:
+        from app.core.document_ops import add_page_margins
+
+        try:
+            self.modified_bytes = add_page_margins(
+                self._pdf_bytes,
+                left=float(self.left_spin.value()),
+                top=float(self.top_spin.value()),
+                right=float(self.right_spin.value()),
+                bottom=float(self.bottom_spin.value()),
+            )
+        except ValueError as err:
+            QMessageBox.warning(self, "Add Page Margins", str(err))
+            return
+        self.accept()
