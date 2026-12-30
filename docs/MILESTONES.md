@@ -4,7 +4,7 @@
 
 - **Upstream Windows Reference:** [personal-pdf-windows](https://github.com/NaveenKumarYeluri/personal-pdf-windows) (audited at **`71cd250`**)
 - **Feature Reference:** [storytold/pdfcraft](https://github.com/storytold/pdfcraft) (offline-first, zero telemetry)
-- **Execution Order:** **(1) Completed Core** -> **(2) Phase 1: Existing Windows Base App (`488fa0a`)** -> **(3) Phase 2: Newly Added Windows Features (`71cd250`, `MS-001`..`MS-010`)** -> **(4) Phase 3: PdfCraft Features (`MS-011`..`MS-050`)**.
+- **Execution Order:** **(1) Completed Core** -> **(2) Phase 1: Existing Windows Base App (`488fa0a`)** -> **(3) Phase 2: Newly Added Windows Features (`71cd250`, `MS-001`..`MS-010`)** -> **(4) Phase 3: PdfCraft Features (`MS-011`..`MS-080`)**.
 
 > **Update Rule:** When completing a task, flip `[ ]` to `[x]`, append the exact Linux commit hash (e.g., ``(`abc1234`)``), and mirror bug fixes in the **Bugs** section below.
 
@@ -86,7 +86,7 @@ Already implemented on Windows (`personal-pdf-windows` @ `71cd250`); port direct
 
 ---
 
-## Phase 3 — PdfCraft Features (FM3–FM10; `LNX-012`–`LNX-019` complete)
+## Phase 3 — PdfCraft Features (FM3–FM13; `LNX-012`–`LNX-022` complete)
 
 Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
@@ -195,6 +195,78 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
   `list_redaction_hits` dry-run matcher reused by `SearchRedactDialog._preview_matches` and `remove_bates_numbering`. — `9d806a9`
   - `LNX-019` complete (`2fedcbc`, `653a200`, `a16f5f1`, `f5318f1`, `e45e0bb`, `2b1f0a0`, `3cb2b5a`, `2ec6e50`, `7be78e7`, `9d806a9`); full headless suite 498 passed; CI pending push.
 
+### FM11 — Preflight, Page Labels, Scanner Interleave, Statistics & Burst
+- [x] **MS-051** **Document Preflight / Health Audit (`run_pdf_preflight`)** *(Win: `c439f7e`; guard `96ea7b1` BUG-093)* — `app/core/document_ops.py`
+  Structured pass/warn checks for encryption, unembedded fonts, oversized images, missing metadata, scanned pages, JavaScript actions, and empty outlines. — `10a966e`
+- [x] **MS-052** **Page Labels Helpers (`get_page_labels`, `set_page_labels`)** *(Win: `f96fc59`; guard BUG-094)* — `app/core/document_ops.py`
+  Read/write `/PageLabels` number trees with rule dedupe and bounds validation. — `594dc0f`
+- [x] **MS-053** **Interleave / Alternate Merge (`interleave_pdfs`)** *(Win: `400da66`)* — `app/core/document_ops.py`
+  Merge odd/even scanner captures with optional even-document reversal and strict bool validation. — `14c35ba`
+- [x] **MS-054** **Blank Page Detection & Removal (`detect_blank_pages`, `remove_blank_pages`)** *(Win: `82af0e2`; guards BUG-096/097)* — `app/core/document_ops.py`
+  Raster ink-coverage + text blank detection that skips annotation/widget pages and preserves the single-page invariant. — `1bc749d`
+- [x] **MS-055** **Document Statistics (`compute_document_stats`)** *(Win: `86bdd23`)* — `app/core/document_ops.py`
+  Page/word/character/line counts, reading-time estimate, annotation/image/font totals. — `129a29f`
+- [x] **MS-056** **Corner / Header-Footer Text Stamp (`stamp_pages_text`)** *(Win: `813d37e`; guard `bb2de43` BUG-101)* — `app/core/document_ops.py`
+  Rotation-aware corner/margin `{page}`/`{total}` text stamping for selected page ranges. — `69d1e73`
+- [x] **MS-057** **Burst PDF to Single Pages (`burst_pdf_pages`)** *(Win: `d424c28`)* — `app/core/document_ops.py`
+  One single-page PDF per page with zero-padded names and remapped TOC entries. — `c01f252`
+  - Also folded BUG-098 `_clean_pdf_stem` path traversal stripping (`8c23e3e`) into MS-057.
+- [x] **MS-058** **Document Preflight & Statistics Dialog (`PreflightDialog`)** *(Win: `fef04b8`)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Pass/warn preflight checklist + stats with atomic JSON/Markdown export, wired to palette `Document Preflight & Statistics...`. — `5a37053`
+- [x] **MS-059** **Interleave & Burst PDF Workflows (`InterleaveDialog`, `open_burst_pdf_dialog`)** *(Win: `c772c9e`; guard BUG-100)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Odd/even picker with reverse-even toggle, palette `Interleave Odd/Even PDFs...` / `Burst PDF to Single Pages...`, wrapped exception guard. — `dd6b8ae`
+- [x] **MS-060** **Expand CLI & Automation Registry (`preflight`, `stats`, `blank-pages`, `burst`, `interleave`)** *(Win: `d4b591c`)* — `app/core/automation.py`, `app/cli.py`
+  Five new CLI subcommands and automation tools (`pdf_preflight`, `pdf_stats`, `pdf_blank_pages`, `pdf_burst`, `pdf_interleave`). — `c4b3d51`
+  - Also fixed BUG-083 `52e5040`, BUG-084/085/088-092 `2c2fa5b`, BUG-086/087 `c301529`, BUG-099 `96f46a2`, BUG-102 `9044cba`, and restored SignaturesDialog jump test `2e4f9b0`.
+  - `LNX-020` complete (`10a966e`, `594dc0f`, `8c23e3e`, `96ea7b1`, `14c35ba`, `1bc749d`, `129a29f`, `69d1e73`, `bb2de43`, `c01f252`, `52e5040`, `2c2fa5b`, `c301529`, `96f46a2`, `5a37053`, `9044cba`, `dd6b8ae`, `c4b3d51`, `2e4f9b0`); CI pending push.
+
+### FM12 — Grayscale, Flatten, Page Utilities, Images ZIP & New Dialogs
+- [x] **MS-061** **Convert PDF to Grayscale (`convert_pdf_grayscale`)** *(Win: `49ce664`; guards BUG-107/112 in `001ca72`)* — `app/core/document_ops.py`
+  DPI-bounded grayscale raster assembly preserving page sizes and Info metadata. — `5d92dfc`
+- [x] **MS-062** **Reverse Page Order (`reverse_pdf_pages`)** *(Win: `4e0a8ee`)* — `app/core/document_ops.py`
+  Reverses all pages while remapping outlines/Bates numbering via `organize_pages`. — `fc39c7b`
+- [x] **MS-063** **Flatten All Annotations & Forms (`flatten_pdf_all`)** *(Win: `06b5be7`)* — `app/core/document_ops.py`
+  Bakes widgets and annotations permanently via `doc.bake(annots=True, widgets=True)`. — `1e835ae`
+- [x] **MS-064** **Extract Page Subset (`extract_pdf_pages`)** *(Win: `a36d633`)* — `app/core/document_ops.py`
+  Extracts specific 0-based page indices with strict range validation. — `2571f8f`
+- [x] **MS-065** **Duplicate Pages (`duplicate_pdf_pages`)** *(Win: `816d161`; guards BUG-108/109 in `001ca72`)* — `app/core/document_ops.py`
+  In-place page duplication validated for list input and in-range indices. — `d7661e3`
+- [x] **MS-066** **Insert Blank Pages (`insert_blank_pages`)** *(Win: `243ab5c`)* — `app/core/document_ops.py`
+  Inserts blank pages at any position matching neighbor dimensions. — `c723ea1`
+- [x] **MS-067** **Export Embedded Images as ZIP (`export_images_zip`)** *(Win: `7a7d3ab`)* — `app/core/document_ops.py`
+  Bundles deduplicated extracted images into an in-memory ZIP archive. — `9ef7625`
+- [x] **MS-068** **Page Labels Editor Dialog (`PageLabelsDialog`)** *(Win: `de77f0e`; guard `b6fd264` BUG-110)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Inspect/edit `/PageLabels` rules with preview and preservation of earlier rules. — `8667fcb`
+- [x] **MS-069** **Corner Stamp & Blank-Page Cleanup UI (`CornerStampDialog`, `remove_blank_pages_action`)** *(Win: `9f9a3c1`; guard BUG-111)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  `{page}`/`{total}` corner stamper with invalid-hex guard plus palette `Remove Blank Pages` action. — `1428e23`
+- [x] **MS-070** **Expand CLI & Automation Registry (`grayscale`, `reverse`, `flatten`, `remove-blanks`, `stamp`, `images-zip`)** *(Win: `cfa79e1`)* — `app/core/automation.py`, `app/cli.py`
+  Six CLI subcommands and automation tools (`pdf_grayscale`, `pdf_reverse`, `pdf_flatten`, `pdf_remove_blanks`, `pdf_stamp`, `pdf_images_zip`). — `c7b0a78`
+  - Also fixed BUG-103..106 `eef234c` and BUG-107..109/112 `001ca72`.
+  - `LNX-021` complete (`5d92dfc`, `fc39c7b`, `1e835ae`, `2571f8f`, `d7661e3`, `c723ea1`, `9ef7625`, `8667fcb`, `b6fd264`, `1428e23`, `c7b0a78`, `eef234c`, `001ca72`); CI pending push.
+
+### FM13 — Page Label Rules, Margins, Markdown Export, Integrity & Metadata Scrub
+- [x] **MS-071** **Read Raw Page Label Rules (`get_page_label_rules`)** *(Win: `cd7bc9a`)* — `app/core/document_ops.py`
+  Sorted raw `/PageLabels` rule dicts for editors. — `8667fcb`
+- [x] **MS-072** **Export PDF Text as Markdown (`export_text_markdown`)** *(Win: `64b09cb`)* — `app/core/document_ops.py`
+  Healed text grouped into `## Page <label>` Markdown sections. — `abd5867`
+- [x] **MS-073** **Add Page Padding Margins (`add_page_margins`)** *(Win: `9f7bc28`)* — `app/core/document_ops.py`
+  Vector padding via `show_pdf_page` with safe margin handling and metadata preservation. — `0063d60`
+- [x] **MS-074** **Strip Metadata & XMP Stream (`strip_pdf_metadata`)** *(Win: `8234ec0`)* — `app/core/document_ops.py`
+  Clears Info dictionary and XML/XMP metadata with GC rewrite. — `cbda980`
+- [x] **MS-075** **Text Annotations JSON Import (`import_text_annotations_json`)** *(Win: `8e81965`)* — `app/core/document_ops.py`
+  Re-imports sticky-note annotations from exported JSON summaries with coordinate validation. — `c8e8aa3`
+- [x] **MS-076** **Verify PDF Integrity (`verify_pdf_integrity`)** *(Win: `2bcb85c`)* — `app/core/document_ops.py`
+  Structured `{ok, page_count, xref_count, is_encrypted, errors}` catalog/page-tree/xref report. — `9b5de04`
+- [x] **MS-077** **Extract Pages Dialog (`ExtractPagesDialog`)** *(Win: `25462b5`)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Range picker with live page-count preview opening extracted subset in a new tab. — `1b2e5c7`
+- [x] **MS-078** **Add Page Margins Dialog (`AddMarginsDialog`)** *(Win: `cda5893`)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Padding controls for all pages via Command Palette. — `1b2e5c7`
+- [x] **MS-079** **Verify Integrity & Strip Metadata UI Actions** *(Win: `6851c71`)* — `app/ui/main_window.py`
+  Palette `Verify PDF Integrity` report and `Strip Metadata & XMP` action. — `1b2e5c7`
+- [x] **MS-080** **Expand CLI & Automation Registry (`verify`, `margins`, `strip-meta`, `export-md`, `label-rules`)** *(Win: `c986d56`)* — `app/core/automation.py`, `app/cli.py`
+  Five CLI subcommands and automation tools (`pdf_verify`, `pdf_margins`, `pdf_strip_meta`, `pdf_export_md`, `pdf_label_rules`). — `5b88ca7`
+  - `LNX-022` complete (`8667fcb`, `abd5867`, `0063d60`, `cbda980`, `c8e8aa3`, `9b5de04`, `1b2e5c7`, `5b88ca7`); full headless suite 543 passed; CI pending push.
+
 > **Out of Scope:** Cloud accounts, telemetry/analytics, online e-sign servers, cloud-only AI, and WebAssembly/browser ports.
 
 ---
@@ -203,10 +275,10 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 
 | Area | Windows Edition (`71cd250`) | Linux Edition |
 | --- | --- | --- |
-| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`, `automation`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`–`031`/`041`–`046`/`050` (`LNX-011`–`LNX-019`) |
+| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`, `automation`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`–`031`/`041`–`046`/`050`–`080` (`LNX-011`–`LNX-022`) |
 | `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-017`) |
-| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-050` | **Base Phase + `MS-001`..`MS-050` Ported** (`LNX-005`..`LNX-019`) |
-| Headless (`app/cli.py`, `app/core/automation.py`, `app/mcp_server.py`) | `MS-030`..`MS-032` + `MS-039` + `MS-049` | **Ported** (`MS-030`..`MS-032`, `MS-039`, `MS-049`; `LNX-017`–`LNX-019`) |
+| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-080` | **Base Phase + `MS-001`..`MS-080` Ported** (`LNX-005`..`LNX-022`) |
+| Headless (`app/cli.py`, `app/core/automation.py`, `app/mcp_server.py`) | `MS-030`..`MS-032` + `MS-039` + `MS-049` + `MS-060`/`070`/`080` | **Ported** (`MS-030`..`MS-032`, `MS-039`, `MS-049`, `MS-060`, `MS-070`, `MS-080`; `LNX-017`–`LNX-022`) |
 | Build & Artifacts | `windows-latest` / `.exe` | `archlinux:latest` / **Both `.AppImage` + `PKGBUILD`** |
 | Printing & Links | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF (`xdg-open`) |
 | Settings Storage | Windows Registry (`QSettings`) | `~/.config/Personal/Personal PDF Suite.conf` (XDG) |
@@ -255,4 +327,19 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 - `ed85022` (`BUG-038`), `ba70058` — `ligatures.py` (non-string guard & preserve `?`)
 - `6969511` (`BUG-030`), `c875536` (`BUG-026`) — `signature.py` (non-string & threshold guards)
 - `a7349be` (`BUG-029`), `5ab98dd` (`BUG-032`), `2d73139` (`BUG-019`), `a548db8` (`BUG-018`), `13dbae4` (`BUG-031`), `8ddfe47` (`BUG-021`), `b02fb4e` (`BUG-020`), `aeeb497` (`BUG-022`), `39c6e21` (`BUG-012`), `05730aa` (`BUG-015`), `ee7e32b` (`BUG-016`), `0820553` (`BUG-035`), `bd76f6b` (`BUG-017`), `bd7fa83` (`BUG-034`), `c69f24f` (`BUG-024`), `d38a217`, `b5d9934` (`BUG-036`), `863fff9` (`BUG-014`), `fc5370d` (`BUG-004`) — `document_ops.py`
+- `52e5040` (`d304764` `BUG-083`) — `document_ops.py` (`add_link` URI exclusivity and positive rect guards)
+- `2c2fa5b` (`4261cbd` `BUG-084,085,088,090,091,092`, `9725b35` BUG-089) — `document_ops.py`/`automation.py` (TOC export/import, image extraction try/except, measurement CSV bool guard, markdown whitespace, format arg validation, redaction hits snippet)
+- `c301529` (`ae03b7f` `BUG-086, BUG-087`) — `dialogs.py` (`DocumentAuditDialog` jump tab guard/image ellipsis/OSError, `AnnotationSummaryDialog` filters + OSError)
+- `96f46a2` (`a59af11` `BUG-099`) — `automation.py` (optional bool/int schema arg validation)
+- `9044cba` (`36abe7e` `BUG-102`) — `dialogs.py` (`MeasurementsDialog._refresh` guards invalid scale/page_idx)
+- `96ea7b1` (`b7e4f74` `BUG-093`) — `document_ops.py` (tightened preflight JavaScript-action regex)
+- `594dc0f` (`f96fc59` `BUG-094`) — `document_ops.py` (`set_page_labels` dedupe + bounds validation)
+- `1bc749d` (`82af0e2` `BUG-096/097`) — `document_ops.py` (blank-check threshold bounds, skip annot/widget pages, single-page invariant)
+- `8c23e3e` (`b7e4f74` `BUG-098`) — `document_ops.py` (`_clean_pdf_stem` strips path traversal via `os.path.basename`)
+- `bb2de43` (`b7e4f74` `BUG-101`) — `document_ops.py` (rotation-aware `stamp_pages_text` placement)
+- `dd6b8ae` (`5be6e3b` `BUG-100`) — `main_window.py`/`dialogs.py` (burst PDF action catches exceptions)
+- `eef234c` (`310b0e9`/`06f1726` `BUG-103..106`) — `signature.py`/`fonts.py` (empty bytes, non-string style/font args/HTML guards)
+- `001ca72` (`5d10732` `BUG-107..109,112`) — `document_ops.py` (`convert_pdf_grayscale` non-empty bytes + metadata preservation; `duplicate_pdf_pages` list/tuple and index validation)
+- `8667fcb`/`b6fd264` (`53d28cc` `BUG-110`) — `dialogs.py` (`PageLabelsDialog` preserves earlier rules)
+- `1428e23` (`02d3f58` `BUG-111`) — `dialogs.py` (`CornerStampDialog` rejects invalid hex color)
 - `80f19f2`, `b11cc4b` — `pdf_engine.py` (TOC bounds clamping & empty-dict prune)
