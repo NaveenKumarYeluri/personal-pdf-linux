@@ -147,6 +147,8 @@ def test_split_range_validation_and_execution():
 
     assert _clean_pdf_stem(" .pdf ") == "document"
     assert _clean_pdf_stem(None) == "document"  # type: ignore[arg-type]
+    assert _clean_pdf_stem("/home/aarav/docs/Kaveri Notes.pdf") == "Kaveri Notes"
+    assert _clean_pdf_stem("C:\\Reports\\Rohan.pdf") == "Rohan"
 
     parts = split_pdf_by_ranges(pdf_bytes, "1-2, 5", base_name="Kaveri_Notes.pdf")
     assert [name for name, _ in parts] == [

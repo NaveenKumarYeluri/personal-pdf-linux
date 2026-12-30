@@ -93,7 +93,8 @@ def _remap_toc_for_page_range(src_toc: list, start0: int, end0: int) -> list[lis
 def _clean_pdf_stem(base_name: str) -> str:
     if not isinstance(base_name, str):
         return "document"
-    clean = re.sub(r"\.pdf$", "", base_name.strip(), flags=re.I).strip()
+    leaf = os.path.basename(base_name.replace("\\", "/").strip())
+    clean = re.sub(r"\.pdf$", "", leaf, flags=re.I).strip()
     return clean or "document"
 
 
