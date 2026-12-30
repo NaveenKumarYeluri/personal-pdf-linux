@@ -12,7 +12,7 @@ Start here depending on your role:
 | --- | --- |
 | [AGENTS.md](AGENTS.md) | Primary onboarding guide for AI agents (read order, module map, invariants, rules) |
 | [CLAUDE.md](CLAUDE.md) | Quick entrypoint referencing `AGENTS.md` |
-| [docs/MILESTONES.md](docs/MILESTONES.md) | **Single tracker:** execution order (existing Windows app -> new `MS-001`..`MS-032` features), parity snapshot, and bugs |
+| [docs/MILESTONES.md](docs/MILESTONES.md) | **Single tracker:** execution order (existing Windows app -> new `MS-001`..`MS-080` features), parity snapshot, and bugs |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module design, Windows-to-Linux adaptation layer, invariants |
 | [docs/GIT_AND_PRIVACY.md](docs/GIT_AND_PRIVACY.md) | Small-commit convention, branch/history hygiene, Indian sample naming, no-personal-data rules |
 | [docs/CI_AND_BUILDS.md](docs/CI_AND_BUILDS.md) | GitHub Actions Arch Linux build strategy & light local checks |

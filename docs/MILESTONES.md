@@ -288,8 +288,11 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 ## Bugs Tracker
 
 ### Open Bugs
-- [ ] **LNX-BUG-001** `app/core/fonts.py` (`_discover_fontconfig_fonts`): Add cache invalidation / test override so CI verifies fallback when `fc-list` is absent or returns malformed lines.
-- [ ] **LNX-BUG-002** `app/core/signature.py` (`render_typed_signature_png`): Verify cursive/italic appearance under minimal Arch installs (`noto-fonts` / `ttf-dejavu` only).
+- None currently queued.
+
+### Linux-Specific Bugs Fixed
+- [x] **LNX-BUG-001** `app/core/fonts.py` (`_discover_fontconfig_fonts`): Added `discover_font_families(allow_fontconfig=False)` test override and complete font cache invalidation (including `get_font_archive` and `build_mupdf_font_css`); CI tests verify directory/catalog fallback when `fc-list` is absent, fails, or returns malformed lines. — `e7b5a09`
+- [x] **LNX-BUG-002** `app/core/signature.py` (`render_typed_signature_png`): Prefer Regular/Bold/Italic faces during fontconfig discovery and added Noto Serif / DejaVu italic & bold-italic fallbacks so cursive/italic signatures render correctly under minimal Arch installs (`noto-fonts` / `ttf-dejavu` only). — `3aab932`, `721372c`
 
 ### Upstream Windows Bugs Ported in Phase 1 (`LNX-005`..`LNX-008`)
 - **M3 (`LNX-005`–`LNX-007`):** `3b11134`, `83744ec`, `8bbcf5c` (`BUG-027`), `c32ee93` (`BUG-040`), `73be7d4` (`BUG-041`), `7ed29e4` (`BUG-042`), `8c1e46a`, `e650b26`, `2070639` (`BUG-010`), `6d3a17d` (`BUG-013`), `d8cd99e` (`BUG-011`).
