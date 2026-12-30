@@ -1566,3 +1566,16 @@ def test_m10_automation_and_cli_subcommands(tmp_path, capsys):
         assert cli_main(cli_args) == 0
         parsed = json.loads(capsys.readouterr().out)
         assert isinstance(parsed, list)
+
+
+def test_run_pdf_preflight_reports_checks():
+    from app.core.document_ops import run_pdf_preflight, update_metadata
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = update_metadata(create_sample_pdf_bytes(), {"title": "Preflight Doc"})
+    rep = run_pdf_preflight(raw)
+    assert rep["page_count"] == 2
+    by_id = {c["id"]: c for c in rep["checks"]}
+    assert by_id["metadata"]["status"] == "pass"
+    assert by_id["javascript"]["status"] == "pass"
+    assert by_id["encryption"]["status"] == "pass"
