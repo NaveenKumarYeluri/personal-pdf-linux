@@ -2328,3 +2328,64 @@ def test_font_discovery_parses_fc_list_and_prefers_regular(monkeypatch, tmp_path
     finally:
         fonts.clear_font_cache()
 
+
+
+def test_signature_style_candidates_include_minimal_italic_fallbacks(monkeypatch):
+    from app.core import signature
+
+    captured: list[tuple[str, ...]] = []
+    original = signature.find_font_file
+
+    def _spy(candidates):
+        captured.append(tuple(candidates))
+        return original(candidates)
+
+    monkeypatch.setattr(signature, "find_font_file", _spy)
+    for style in ("script", "serif", "classic"):
+        png = signature.render_typed_signature_png("Ananya Iyer", "#0033aa", font_style=style)
+        assert png.startswith(b"\x89PNG")
+    assert len(captured) == 3
+    for candidates in captured:
+        assert any("italic" in c.lower() or "oblique" in c.lower() for c in candidates)
+    assert {"DejaVuSerif-Italic.ttf", "NotoSerif-Italic.ttf"} <= set(captured[0])
+    assert {"DejaVuSerif-Italic.ttf", "NotoSerif-Italic.ttf"} <= set(captured[1])
+    assert {"DejaVuSerif-BoldItalic.ttf", "NotoSerif-BoldItalic.ttf"} <= set(captured[2])
+
+
+def test_signature_uses_italic_faces_under_minimal_noto_dejavu_fonts(monkeypatch):
+    import os
+    from app.core import fonts, signature
+
+    fonts.clear_font_cache()
+    try:
+        fc_fonts = fonts._discover_fontconfig_fonts()
+        minimal = {k: fc_fonts[k] for k in ("Noto Serif", "DejaVu Serif") if k in fc_fonts}
+        if not minimal:
+            pytest.skip("Neither Noto Serif nor DejaVu Serif fonts are installed")
+        assert any(
+            "italic" in os.path.basename(p).lower() or "oblique" in os.path.basename(p).lower()
+            for paths in minimal.values()
+            for p in (paths[2],)
+        )
+        monkeypatch.setattr(fonts, "discover_font_families", lambda **kw: minimal)
+        used: list[str] = []
+        orig_truetype = signature.ImageFont.truetype
+
+        def _spy_truetype(path, size, *a, **kw):
+            used.append(str(path))
+            return orig_truetype(path, size, *a, **kw)
+
+        monkeypatch.setattr(signature.ImageFont, "truetype", _spy_truetype)
+        for style in ("script", "serif"):
+            png = signature.render_typed_signature_png("Priya Nair", "#0033aa", font_style=style)
+            assert png.startswith(b"\x89PNG")
+        png_classic = signature.render_typed_signature_png("Rohan Verma", "#0033aa", font_style="classic")
+        assert png_classic.startswith(b"\x89PNG")
+        assert used
+        assert all(
+            "italic" in os.path.basename(p).lower() or "oblique" in os.path.basename(p).lower()
+            for p in used[:2]
+        )
+        assert "bold" in os.path.basename(used[2]).lower() or "black" in os.path.basename(used[2]).lower()
+    finally:
+        fonts.clear_font_cache()
