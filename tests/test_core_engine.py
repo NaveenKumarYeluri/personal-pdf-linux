@@ -1326,6 +1326,33 @@ def test_cli_split_validates_range_before_mkdir(tmp_path):
     assert not out_dir.exists()
 
 
+def test_cli_extended_subcommands(tmp_path, capsys):
+    import json
+    from app.cli import main as cli_main
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    pdf_a = tmp_path / "a.pdf"
+    pdf_a.write_bytes(create_sample_pdf_bytes())
+    resized = tmp_path / "resized.pdf"
+    imposed = tmp_path / "imposed.pdf"
+
+    assert cli_main(["security", str(pdf_a), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["is_encrypted"] is False
+
+    assert cli_main(["signatures", str(pdf_a), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+    assert cli_main(["ocr-detect", str(pdf_a), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+    assert cli_main(["resize", str(pdf_a), "Letter", str(resized)]) == 0
+    assert cli_main(["impose", str(resized), "2up", str(imposed)]) == 0
+    assert imposed.exists() and imposed.stat().st_size > 0
+
+    assert cli_main(["compare", str(pdf_a), str(pdf_a), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["changed_pages"] == []
+
+
 def test_xdg_platform_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_root = (tmp_path / "xdg_cfg").resolve()
     data_root = (tmp_path / "xdg_data").resolve()
