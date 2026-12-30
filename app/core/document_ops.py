@@ -2308,13 +2308,14 @@ def run_pdf_preflight(pdf_bytes: bytes) -> dict:
 
     has_js = False
     has_toc = False
+    js_re = re.compile(r"/JavaScript\b|/JS[\s(<]")
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:
         has_toc = bool(doc.get_toc(simple=True))
         for xref in range(1, doc.xref_length()):
             try:
                 obj = doc.xref_object(xref, compressed=True) or ""
-                if "/JavaScript" in obj or "/JS " in obj or "/JS(" in obj:
+                if js_re.search(obj):
                     has_js = True
                     break
             except Exception:
