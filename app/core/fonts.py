@@ -306,12 +306,13 @@ def find_font_file(candidates: tuple[str, ...]) -> str | None:
 
 def resolve_pdf_font_name(raw_font_name: str, flags: int = 0) -> tuple[str, bool, bool]:
     """Normalize a PDF font name (and optional MuPDF span flags) into (ui_family, is_bold, is_italic)."""
-    name = (raw_font_name or "").strip()
+    name = raw_font_name.strip() if isinstance(raw_font_name, str) else ""
+    safe_flags = 0 if isinstance(flags, bool) or not isinstance(flags, int) else flags
     name = re.sub(r"^[A-Z]{6}\+", "", name)
-    is_bold = bool(flags & 16) or bool(
+    is_bold = bool(safe_flags & 16) or bool(
         re.search(r"(bold|heavy|semibold|demibold|\bBd\b|MT-Bold|cmbx)", name, re.I)
     )
-    is_italic = bool(flags & 2) or bool(
+    is_italic = bool(safe_flags & 2) or bool(
         re.search(r"(italic|oblique|\bIt\b|inclined|slanted|cmti)", name, re.I)
     )
 
@@ -329,9 +330,9 @@ def resolve_pdf_font_name(raw_font_name: str, flags: int = 0) -> tuple[str, bool
         if pattern.search(name):
             return _pick_installed(*candidates), is_bold, is_italic
 
-    if flags & 8:
+    if safe_flags & 8:
         return _pick_installed("Liberation Mono", "DejaVu Sans Mono", "Noto Sans Mono"), is_bold, is_italic
-    if flags & 4:
+    if safe_flags & 4:
         return _pick_installed("Liberation Serif", "Noto Serif", "DejaVu Serif"), is_bold, is_italic
     return _pick_installed("Liberation Sans", "Noto Sans", "DejaVu Sans"), is_bold, is_italic
 
@@ -515,11 +516,12 @@ def repair_pdf_tounicode_cmaps(
 def resolve_mupdf_font(family: str = "Liberation Sans", bold: bool = True) -> pymupdf.Font:
     """Resolve a UI font family into a MuPDF Font suitable for TextWriter."""
     catalog = _all_font_families()
-    if family in catalog:
-        canon = family
+    fam_str = family if isinstance(family, str) else ""
+    if fam_str in catalog:
+        canon = fam_str
         want_bold = bool(bold)
     else:
-        canon, parsed_bold, _ = resolve_pdf_font_name(family or "Liberation Sans")
+        canon, parsed_bold, _ = resolve_pdf_font_name(fam_str or "Liberation Sans")
         want_bold = bool(bold or parsed_bold)
     entry = catalog.get(canon)
     if entry:
@@ -592,7 +594,7 @@ def _build_css_and_archive(families_key: tuple[str, ...]) -> tuple[str, pymupdf.
 
 def get_font_resources_for_html(html_str: str) -> tuple[str, pymupdf.Archive | None]:
     """Return minimal (css, Archive) containing only the fonts referenced by CSS font-family rules."""
-    raw_html = html_str or ""
+    raw_html = html_str if isinstance(html_str, str) else ""
     unescaped = html_lib.unescape(raw_html)
     font_decls = " , ".join(re.findall(r"font-family\s*:([^;<>]+)", unescaped, re.I)).lower()
     if not font_decls:

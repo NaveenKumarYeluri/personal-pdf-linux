@@ -2085,3 +2085,24 @@ def test_m12_automation_and_cli_subcommands(tmp_path):
     assert cli_main(["stamp", str(pdf_a), "TAG {page}", str(out_stm)]) == 0
     assert cli_main(["images-zip", str(pdf_a), str(out_zip)]) == 0
     assert all(p.exists() and p.stat().st_size > 0 for p in (out_gray, out_rev, out_flt, out_rmb, out_stm, out_zip))
+
+
+def test_signature_guards_empty_bytes_and_non_string_style():
+    from app.core.signature import extract_signature_ink_bytes, render_typed_signature_png
+
+    with pytest.raises(ValueError, match="cannot be empty"):
+        extract_signature_ink_bytes(b"")
+    with pytest.raises(ValueError, match="cannot be empty"):
+        extract_signature_ink_bytes(None)  # type: ignore[arg-type]
+    png = render_typed_signature_png("Test User", font_style=["bad"])  # type: ignore[arg-type]
+    assert png.startswith(b"\x89PNG")
+
+
+def test_fonts_guard_non_string_inputs():
+    from app.core.fonts import get_font_resources_for_html, resolve_mupdf_font, resolve_pdf_font_name
+
+    fam, b, i = resolve_pdf_font_name(["bad"], flags=True)  # type: ignore[arg-type]
+    assert isinstance(fam, str) and not b and not i
+    assert resolve_mupdf_font(None) is not None  # type: ignore[arg-type]
+    css, _arch = get_font_resources_for_html(123)  # type: ignore[arg-type]
+    assert isinstance(css, str)
