@@ -93,6 +93,7 @@ from app.ui.dialogs import (
     CommandPaletteDialog,
     CompareDialog,
     CropPagesDialog,
+    DocumentAuditDialog,
     ExportImagesDialog,
     FindReplaceDialog,
     FormFieldPropertiesDialog,
@@ -3310,6 +3311,7 @@ class MainWindow(QMainWindow):
             ("Sign with PKCS#12 Certificate (.pfx)...", "Security", self.open_sign_pkcs12_dialog),
             ("Security & Permissions Inspector", "Security", self.open_security_inspector),
             ("Compare with Another PDF...", "Compare", self.open_compare_pdfs_dialog),
+            ("Document Audit (Fonts, Images & Links)...", "Document", self.open_document_audit_dialog),
             ("Run Local OCR (Tesseract)", "OCR", self.run_local_ocr),
             ("Calibrated Measurements...", "Tools", self.open_measurements_dialog),
             ("Optimize / Compress PDF...", "Save", self.open_optimize_dialog),
@@ -3510,6 +3512,15 @@ class MainWindow(QMainWindow):
             self.status_bar.showMessage(
                 f"Optimized PDF: {len(cur_bytes):,} → {len(dlg.optimized_bytes):,} bytes"
             )
+
+    def open_document_audit_dialog(self) -> None:
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Document Audit", "Please open a PDF document first.")
+            return
+        dlg = DocumentAuditDialog(tab.engine.build_final_pdf_bytes(), parent=self)
+        if dlg.exec() == DocumentAuditDialog.Accepted and dlg.jump_page_idx is not None:
+            self.go_to_page(dlg.jump_page_idx)
 
     def open_export_images_dialog(self) -> None:
         tab = self.current_tab()
