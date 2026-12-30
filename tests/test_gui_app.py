@@ -8244,3 +8244,15 @@ def test_preflight_dialog_displays_checks_and_exports(qtbot, tmp_path, monkeypat
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **kw: (str(out_json), "JSON Files (*.json)"))
     dlg._export_report("json")
     assert out_json.exists() and "checks" in out_json.read_text(encoding="utf-8")
+
+
+def test_measurements_dialog_handles_invalid_item_without_crashing(qtbot):
+    from app.core.models import MeasurementItem
+    from app.ui.dialogs import MeasurementsDialog
+
+    bad = MeasurementItem(page_idx=True, kind="distance", points=[(0.0, 0.0), (72.0, 0.0)], scale_units_per_pt=0.0, label="Bad")  # type: ignore[arg-type]
+    dlg = MeasurementsDialog([bad])
+    qtbot.addWidget(dlg)
+    assert dlg.meas_list.count() == 1
+    assert "p.1" in dlg.meas_list.item(0).text()
+    assert "invalid measurement" in dlg.meas_list.item(0).text()
