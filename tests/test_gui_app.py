@@ -8323,3 +8323,36 @@ def test_page_labels_dialog_preserves_prior_rules(qtbot):
     dlg._apply_labels()
     assert dlg.modified_bytes is not None
     assert get_page_labels(dlg.modified_bytes) == ["i", "ii", "A-1"]
+
+
+def test_corner_stamp_dialog_stamps_pages(qtbot):
+    import pymupdf
+    from app.core.pdf_engine import create_sample_pdf_bytes
+    from app.ui.dialogs import CornerStampDialog
+
+    dlg = CornerStampDialog(create_sample_pdf_bytes())
+    qtbot.addWidget(dlg)
+    dlg.text_input.setText("COPY {page}/{total}")
+    dlg.pos_combo.setCurrentText("bottom-left")
+    dlg._apply_stamp()
+    assert dlg.modified_bytes is not None
+    d = pymupdf.open(stream=dlg.modified_bytes, filetype="pdf")
+    try:
+        assert "COPY 1/2" in d[0].get_text("text")
+        assert "COPY 2/2" in d[1].get_text("text")
+    finally:
+        d.close()
+
+
+def test_corner_stamp_dialog_rejects_invalid_color(qtbot, monkeypatch):
+    from app.core.pdf_engine import create_sample_pdf_bytes
+    from app.ui.dialogs import CornerStampDialog, QMessageBox
+
+    warned: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _p, _t, msg: warned.append(str(msg)))
+    dlg = CornerStampDialog(create_sample_pdf_bytes())
+    qtbot.addWidget(dlg)
+    dlg.color_input.setText("not-a-color")
+    dlg._apply_stamp()
+    assert dlg.modified_bytes is None
+    assert warned and "Invalid color" in warned[0]

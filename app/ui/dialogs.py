@@ -4278,3 +4278,52 @@ class PageLabelsDialog(QDialog):
             QMessageBox.warning(self, "Page Labels", str(err))
             return
         self.accept()
+
+
+
+class CornerStampDialog(QDialog):
+    """Stamp custom text/token labels ({page}, {total}) into page corners."""
+
+    def __init__(self, pdf_bytes: bytes, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setWindowTitle("Corner / Margin Text Stamp")
+        self.resize(420, 250)
+        self._pdf_bytes = pdf_bytes
+        self.modified_bytes: bytes | None = None
+        form = QFormLayout(self)
+
+        self.text_input = QLineEdit("Page {page} of {total}")
+        self.pos_combo = QComboBox()
+        self.pos_combo.addItems(["top-right", "top-left", "bottom-right", "bottom-left"])
+        self.size_spin = QSpinBox()
+        self.size_spin.setRange(6, 72)
+        self.size_spin.setValue(10)
+        self.size_spin.setSuffix(" pt")
+        self.color_input = QLineEdit("#334155")
+
+        form.addRow("Stamp Text:", self.text_input)
+        form.addRow("Position:", self.pos_combo)
+        form.addRow("Font Size:", self.size_spin)
+        form.addRow("Color (Hex):", self.color_input)
+        form.addRow(_make_ok_cancel_buttons(self._apply_stamp, self.reject, "Apply Stamp"))
+
+    def _apply_stamp(self) -> None:
+        from app.core.document_ops import stamp_pages_text
+
+        col_txt = self.color_input.text().strip()
+        qcol = QColor(col_txt)
+        if not qcol.isValid():
+            QMessageBox.warning(self, "Corner Stamp", f"Invalid color value: {col_txt!r}. Use a hex color like #334155.")
+            return
+        try:
+            self.modified_bytes = stamp_pages_text(
+                self._pdf_bytes,
+                self.text_input.text(),
+                position=self.pos_combo.currentText(),
+                font_size=float(self.size_spin.value()),
+                color_hex=qcol.name(),
+            )
+        except ValueError as err:
+            QMessageBox.warning(self, "Corner Stamp", str(err))
+            return
+        self.accept()
