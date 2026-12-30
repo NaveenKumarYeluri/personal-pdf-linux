@@ -8103,6 +8103,9 @@ def test_signatures_dialog_lists_fields_and_jumps(qtbot):
     assert dlg.lbl_count.text() == "1 signature field(s)"
     assert "ManagerSig" in dlg.sig_list.item(0).text()
     dlg._on_jump()
+    assert dlg.jump_page_idx is None
+    dlg.tabs.setCurrentIndex(2)
+    dlg._on_jump()
     assert dlg.jump_page_idx == 1
 
 
@@ -8190,6 +8193,9 @@ def test_document_audit_dialog_tabs_and_jump(qtbot):
     assert dlg.font_list.count() >= 1
     assert dlg.image_list.count() >= 1
     assert dlg.link_list.count() == 1
+    dlg._on_jump()
+    assert dlg.jump_page_idx is None
+    dlg.tabs.setCurrentIndex(2)
     dlg._on_jump()
     assert dlg.jump_page_idx == 1
 
