@@ -8256,3 +8256,35 @@ def test_measurements_dialog_handles_invalid_item_without_crashing(qtbot):
     assert dlg.meas_list.count() == 1
     assert "p.1" in dlg.meas_list.item(0).text()
     assert "invalid measurement" in dlg.meas_list.item(0).text()
+
+
+def test_interleave_dialog_merges_odd_and_even(qtbot, tmp_path):
+    import pymupdf
+    from app.ui.dialogs import InterleaveDialog
+
+    def _write(path, labels):
+        d = pymupdf.open()
+        try:
+            for lbl in labels:
+                d.new_page().insert_text((50, 60), lbl)
+            path.write_bytes(d.tobytes())
+        finally:
+            d.close()
+
+    odd_p = tmp_path / "odd.pdf"
+    even_p = tmp_path / "even.pdf"
+    _write(odd_p, ["1", "3"])
+    _write(even_p, ["4", "2"])
+
+    dlg = InterleaveDialog()
+    qtbot.addWidget(dlg)
+    dlg.odd_input.setText(str(odd_p))
+    dlg.even_input.setText(str(even_p))
+    dlg.chk_reverse_even.setChecked(True)
+    dlg._run_interleave()
+    assert dlg.merged_bytes is not None
+    d = pymupdf.open(stream=dlg.merged_bytes, filetype="pdf")
+    try:
+        assert [p.get_text("text").strip() for p in d] == ["1", "2", "3", "4"]
+    finally:
+        d.close()
