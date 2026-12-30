@@ -2224,3 +2224,107 @@ def test_m13_automation_and_cli_subcommands(tmp_path, capsys):
     assert cli_main(["label-rules", str(pdf_a), "--json"]) == 0
     assert isinstance(json.loads(capsys.readouterr().out), list)
     assert all(p.exists() and p.stat().st_size > 0 for p in (out_mrg, out_stp, out_md))
+
+
+def test_font_discovery_cache_invalidation_and_overrides(monkeypatch):
+    import types
+    from app.core import fonts
+
+    monkeypatch.setattr(fonts.shutil, "which", lambda _name: None)
+    fonts.clear_font_cache()
+    try:
+        assert fonts._discover_fontconfig_fonts() == {}
+        fake_a = {"Aarav Test Sans": ("/tmp/a.ttf", "/tmp/ab.ttf", "/tmp/ai.ttf", "/tmp/abi.ttf")}
+        monkeypatch.setattr(fonts, "_discover_dir_fonts", lambda: fake_a)
+        fonts.clear_font_cache()
+        assert "Aarav Test Sans" in fonts.available_ui_fonts()
+        assert fonts.resolve_pdf_font_name("Aarav Test Sans")[0] == "Aarav Test Sans"
+        fonts.get_font_archive()
+        fonts.build_mupdf_font_css()
+        assert fonts.get_font_archive.cache_info().currsize == 1
+        assert fonts.build_mupdf_font_css.cache_info().currsize == 1
+        fake_b = {"Priya Test Serif": ("/tmp/b.ttf", "/tmp/bb.ttf", "/tmp/bi.ttf", "/tmp/bbi.ttf")}
+        monkeypatch.setattr(fonts, "_discover_dir_fonts", lambda: fake_b)
+        assert "Aarav Test Sans" in fonts.available_ui_fonts()  # still cached
+        fonts.clear_font_cache()
+        assert fonts.get_font_archive.cache_info().currsize == 0
+        assert fonts.build_mupdf_font_css.cache_info().currsize == 0
+        assert "Priya Test Serif" in fonts.available_ui_fonts()
+        assert "Aarav Test Sans" not in fonts.available_ui_fonts()
+    finally:
+        fonts.clear_font_cache()
+
+
+def test_font_discovery_malformed_fc_list_output_falls_back(monkeypatch):
+    import types
+    from app.core import fonts
+
+    def _fake_run_factory(stdout, returncode=0):
+        return lambda *a, **k: types.SimpleNamespace(returncode=returncode, stdout=stdout, stderr="")
+
+    fonts.clear_font_cache()
+    try:
+        monkeypatch.setattr(fonts.shutil, "which", lambda _name: "/usr/bin/fc-list")
+        monkeypatch.setattr(fonts.subprocess, "run", _fake_run_factory("not-a-font-line\n:missing-family\n/bogus/no.ttf:Bad:style=Regular\n"))
+        assert fonts._discover_fontconfig_fonts() == {}
+
+        monkeypatch.setattr(fonts.subprocess, "run", _fake_run_factory("valid line but failed", returncode=1))
+        assert fonts._discover_fontconfig_fonts() == {}
+
+        def _raise(*_a, **_k):
+            raise OSError("fc-list unavailable")
+
+        monkeypatch.setattr(fonts.subprocess, "run", _raise)
+        assert fonts._discover_fontconfig_fonts() == {}
+
+        monkeypatch.setattr(fonts, "_discover_dir_fonts", lambda: {})
+        assert fonts.discover_font_families() == dict(fonts.FONT_CATALOG)
+        override_fonts = {"Rohan Test Mono": ("/tmp/m.ttf", "/tmp/mb.ttf", "/tmp/mi.ttf", "/tmp/mbi.ttf")}
+        monkeypatch.setattr(fonts, "_discover_dir_fonts", lambda: override_fonts)
+        assert fonts.discover_font_families(allow_fontconfig=False) == override_fonts
+    finally:
+        fonts.clear_font_cache()
+
+
+def test_font_discovery_parses_fc_list_and_prefers_regular(monkeypatch, tmp_path):
+    import types
+    from app.core import fonts
+
+    names = {
+        "thin": "TestSerif-Thin.ttf",
+        "regular": "TestSerif-Regular.ttf",
+        "bold": "TestSerif-Bold.ttf",
+        "italic": "TestSerif-Italic.ttf",
+        "bolditalic": "TestSerif-BoldItalic.ttf",
+    }
+    paths = {}
+    for key, name in names.items():
+        p = tmp_path / name
+        p.write_bytes(b"")
+        paths[key] = str(p)
+    lines = [
+        f"{paths['thin']}: Test Serif:style=Thin,Regular",
+        f"{paths['regular']}: Test Serif:style=Regular",
+        f"{paths['bold']}: Test Serif:style=Bold",
+        f"{paths['italic']}: Test Serif:style=Italic",
+        f"{paths['bolditalic']}: Test Serif:style=Bold Italic",
+        "malformed line ignored",
+    ]
+    monkeypatch.setattr(fonts.shutil, "which", lambda _name: "/usr/bin/fc-list")
+    monkeypatch.setattr(
+        fonts.subprocess,
+        "run",
+        lambda *a, **k: types.SimpleNamespace(returncode=0, stdout="\n".join(lines), stderr=""),
+    )
+    fonts.clear_font_cache()
+    try:
+        discovered = fonts._discover_fontconfig_fonts()
+        assert discovered["Test Serif"] == (
+            paths["regular"],
+            paths["bold"],
+            paths["italic"],
+            paths["bolditalic"],
+        )
+    finally:
+        fonts.clear_font_cache()
+

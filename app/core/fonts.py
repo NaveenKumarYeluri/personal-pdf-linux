@@ -287,15 +287,24 @@ def _finalize_buckets(buckets: dict[str, list[str | None]]) -> dict[str, tuple[s
     return discovered
 
 
-@lru_cache(maxsize=1)
-def _all_font_families() -> dict[str, tuple[str, str, str, str]]:
-    """Return map of discovered system fonts, falling back to the open-source catalog names."""
-    merged = _discover_fontconfig_fonts()
+def discover_font_families(*, allow_fontconfig: bool = True) -> dict[str, tuple[str, str, str, str]]:
+    """Discover system fonts, falling back to directory scan and finally the built-in catalog.
+
+    ``allow_fontconfig=False`` is a deterministic test/CI override for environments where
+    ``fc-list`` is absent or unreliable.
+    """
+    merged = _discover_fontconfig_fonts() if allow_fontconfig else {}
     if not merged:
         merged = _discover_dir_fonts()
     if not merged:
         return dict(FONT_CATALOG)
     return merged
+
+
+@lru_cache(maxsize=1)
+def _all_font_families() -> dict[str, tuple[str, str, str, str]]:
+    """Return map of discovered system fonts, falling back to the open-source catalog names."""
+    return discover_font_families()
 
 
 def clear_font_cache() -> None:
@@ -304,6 +313,8 @@ def clear_font_cache() -> None:
     _norm_family_index.cache_clear()
     _read_font_bytes.cache_clear()
     _build_css_and_archive.cache_clear()
+    get_font_archive.cache_clear()
+    build_mupdf_font_css.cache_clear()
 
 
 @lru_cache(maxsize=1)
