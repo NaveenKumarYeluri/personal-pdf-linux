@@ -1701,3 +1701,27 @@ def test_stamp_pages_text_positions_and_tokens():
         d.close()
     with pytest.raises(ValueError, match="Unsupported stamp position"):
         stamp_pages_text(raw, "X", position="middle")
+
+
+def test_stamp_pages_text_respects_page_rotation():
+    import pymupdf
+    from app.core.document_ops import stamp_pages_text
+
+    d = pymupdf.open()
+    try:
+        p = d.new_page(width=400, height=600)
+        p.set_rotation(90)
+        raw = d.tobytes()
+    finally:
+        d.close()
+
+    stamped = stamp_pages_text(raw, "CORNER", position="top-right")
+    d2 = pymupdf.open(stream=stamped, filetype="pdf")
+    try:
+        hits = d2[0].search_for("CORNER")
+        assert len(hits) == 1
+        vis_rect = hits[0] * d2[0].rotation_matrix
+        # Visual rotated page is 600x400; top-right stamp sits near right edge
+        assert vis_rect.x1 > 450.0 and vis_rect.y0 < 80.0
+    finally:
+        d2.close()
