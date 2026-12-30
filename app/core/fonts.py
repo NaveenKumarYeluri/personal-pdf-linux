@@ -133,10 +133,14 @@ _FONT_ALIASES: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
 ]
 
 
+def _style_tokens(style_text: str) -> set[str]:
+    return {tok for tok in re.split(r"[,\s]+", (style_text or "").lower()) if tok}
+
+
 def _classify_style_slot(style_text: str) -> int:
-    st = (style_text or "").lower()
-    is_bold = any(tok in st for tok in ("bold", "semibold", "demibold", "heavy", "black"))
-    is_italic = any(tok in st for tok in ("italic", "oblique", "slanted"))
+    toks = _style_tokens(style_text)
+    is_bold = any(tok in toks or tok in (style_text or "").lower() for tok in ("bold", "semibold", "demibold", "heavy", "black"))
+    is_italic = any(tok in toks or tok in (style_text or "").lower() for tok in ("italic", "oblique", "slanted"))
     if is_bold and is_italic:
         return 3
     if is_bold:
@@ -144,6 +148,54 @@ def _classify_style_slot(style_text: str) -> int:
     if is_italic:
         return 2
     return 0
+
+
+def _style_variant_rank(style_text: str, slot: int) -> int:
+    """Lower is better; avoids picking Thin/Light/Medium faces as the regular/bold/italic slot."""
+    toks = _style_tokens(style_text)
+    st = (style_text or "").lower()
+    weak = bool(toks & {"thin", "extralight", "ultralight", "hairline"})
+    light = bool(toks & {"light", "semilight"})
+    medium = bool(toks & {"medium"})
+    semibold = bool(toks & {"semibold", "demibold", "demi"})
+    heavy = bool(toks & {"heavy", "black", "extrabold", "ultrabold"})
+    if slot in (0, 2):
+        if weak:
+            return 5
+        if light:
+            return 4
+        if medium:
+            return 3
+        if "regular" in toks or "normal" in toks or "book" in toks or "roman" in toks:
+            return 0
+        return 2 if slot == 0 else 1
+    if slot == 1:
+        if weak:
+            return 5
+        if light:
+            return 4
+        if heavy:
+            return 3
+        if semibold:
+            return 2
+        if "bold" in toks or "bold" in st:
+            return 0 if toks == {"bold"} else 1
+        return 2
+    if slot == 3:
+        if weak:
+            return 5
+        if light:
+            return 4
+        if heavy:
+            return 3
+        if semibold:
+            return 2
+        if "italic" in toks and "bold" in toks:
+            return 0
+        if "oblique" in toks and "bold" in toks:
+            return 1
+        return 2
+    return 2
 
 
 def _discover_fontconfig_fonts() -> dict[str, tuple[str, str, str, str]]:
@@ -165,6 +217,7 @@ def _discover_fontconfig_fonts() -> dict[str, tuple[str, str, str, str]]:
         return {}
 
     buckets: dict[str, list[str | None]] = {}
+    ranks: dict[tuple[str, int], int] = {}
     for raw_line in proc.stdout.splitlines():
         line = raw_line.strip()
         if not line or ":" not in line:
@@ -178,13 +231,16 @@ def _discover_fontconfig_fonts() -> dict[str, tuple[str, str, str, str]]:
         families_raw = parts[1].strip()
         style_raw = parts[2].replace("style=", "").strip() if len(parts) >= 3 else ""
         slot = _classify_style_slot(style_raw)
+        rank = _style_variant_rank(style_raw, slot)
         for fam in families_raw.split(","):
             fam_clean = fam.strip()
             if not fam_clean or fam_clean.lower() in _EXCLUDED_UI_FAMILIES:
                 continue
             arr = buckets.setdefault(fam_clean, [None, None, None, None])
-            if arr[slot] is None:
+            key = (fam_clean, slot)
+            if arr[slot] is None or rank < ranks.get(key, 99):
                 arr[slot] = fpath
+                ranks[key] = rank
 
     return _finalize_buckets(buckets)
 
