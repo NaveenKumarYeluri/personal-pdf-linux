@@ -8285,3 +8285,17 @@ def test_interleave_dialog_merges_odd_and_even(qtbot, tmp_path):
         assert [p.get_text("text").strip() for p in d] == ["1", "2", "3", "4"]
     finally:
         d.close()
+
+
+def test_page_labels_dialog_applies_rules(qtbot):
+    from app.core.document_ops import get_page_labels
+    from app.core.pdf_engine import create_sample_pdf_bytes
+    from app.ui.dialogs import PageLabelsDialog
+
+    dlg = PageLabelsDialog(create_sample_pdf_bytes())
+    qtbot.addWidget(dlg)
+    dlg.style_combo.setCurrentIndex(1)  # lower roman
+    dlg.prefix_input.setText("P-")
+    dlg._apply_labels()
+    assert dlg.modified_bytes is not None
+    assert get_page_labels(dlg.modified_bytes) == ["P-i", "P-ii"]

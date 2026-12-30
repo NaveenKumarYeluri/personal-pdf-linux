@@ -2027,3 +2027,27 @@ def test_export_images_zip_bundles_deduplicated_images():
         names = zf.namelist()
         assert names == ["image_001.png"]
         assert zf.read("image_001.png").startswith(b"\x89PNG")
+
+
+def test_get_page_label_rules_roundtrip():
+    import pymupdf
+    from app.core.document_ops import get_page_label_rules, set_page_labels
+
+    d = pymupdf.open()
+    try:
+        for _ in range(3):
+            d.new_page()
+        raw = d.tobytes()
+    finally:
+        d.close()
+
+    labeled = set_page_labels(
+        raw,
+        [
+            {"startpage": 0, "style": "r", "prefix": "", "firstpagenum": 1},
+            {"startpage": 2, "style": "D", "prefix": "Ch-", "firstpagenum": 1},
+        ],
+    )
+    rules = get_page_label_rules(labeled)
+    assert len(rules) == 2
+    assert rules[0]["style"] == "r" and rules[1]["prefix"] == "Ch-"
