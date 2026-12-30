@@ -2106,3 +2106,20 @@ def test_fonts_guard_non_string_inputs():
     assert resolve_mupdf_font(None) is not None  # type: ignore[arg-type]
     css, _arch = get_font_resources_for_html(123)  # type: ignore[arg-type]
     assert isinstance(css, str)
+
+
+def test_grayscale_preserves_metadata_and_duplicate_validates_indices():
+    from app.core.document_ops import convert_pdf_grayscale, duplicate_pdf_pages, get_metadata, update_metadata
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = update_metadata(create_sample_pdf_bytes(), {"title": "Keep Title"})
+    gray = convert_pdf_grayscale(raw, dpi=72)
+    assert get_metadata(gray)["title"] == "Keep Title"
+    with pytest.raises(ValueError, match="non-empty bytes"):
+        convert_pdf_grayscale(b"")
+
+    assert duplicate_pdf_pages(raw, []) == raw
+    with pytest.raises(ValueError, match="out of range"):
+        duplicate_pdf_pages(raw, [99])
+    with pytest.raises(ValueError, match="list or tuple"):
+        duplicate_pdf_pages(raw, None)  # type: ignore[arg-type]
