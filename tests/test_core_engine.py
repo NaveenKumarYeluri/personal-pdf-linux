@@ -1837,3 +1837,42 @@ def test_automation_validates_optional_boolean_and_integer_types(tmp_path):
         execute_tool("pdf_search", {"pdf": str(p), "query": "a", "case_sensitive": "no"})
     with pytest.raises(ValueError, match="must be an integer"):
         execute_tool("pdf_optimize", {"pdf": str(p), "out_pdf": str(out), "dpi": "150"})
+
+
+def test_m11_automation_and_cli_subcommands(tmp_path, capsys):
+    import json
+    from app.cli import main as cli_main
+    from app.core.automation import execute_tool, list_tools
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    pdf_a = tmp_path / "m11.pdf"
+    pdf_a.write_bytes(create_sample_pdf_bytes())
+    burst_dir = tmp_path / "burst"
+    interleaved = tmp_path / "interleaved.pdf"
+
+    names = {t["name"] for t in list_tools()}
+    assert {"pdf_preflight", "pdf_stats", "pdf_blank_pages", "pdf_burst", "pdf_interleave"} <= names
+    assert "checks" in execute_tool("pdf_preflight", {"pdf": str(pdf_a)})
+    assert execute_tool("pdf_stats", {"pdf": str(pdf_a)})["page_count"] == 2
+    assert execute_tool("pdf_burst", {"pdf": str(pdf_a), "out_dir": str(burst_dir)})["count"] == 2
+
+    assert cli_main(["preflight", str(pdf_a), "--json"]) == 0
+    assert "checks" in json.loads(capsys.readouterr().out)
+    assert cli_main(["stats", str(pdf_a), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["page_count"] == 2
+    assert cli_main(["blank-pages", str(pdf_a), "--json"]) == 0
+    assert isinstance(json.loads(capsys.readouterr().out), list)
+    assert cli_main(["interleave", str(pdf_a), str(pdf_a), str(interleaved), "--reverse-even"]) == 0
+    assert interleaved.exists() and interleaved.stat().st_size > 0
+
+
+def test_automation_validates_optional_boolean_and_integer_types_interleave(tmp_path):
+    from app.core.automation import execute_tool
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    p = tmp_path / "b.pdf"
+    out = tmp_path / "o.pdf"
+    p.write_bytes(create_sample_pdf_bytes())
+
+    with pytest.raises(ValueError, match="must be a boolean"):
+        execute_tool("pdf_interleave", {"odd_pdf": str(p), "even_pdf": str(p), "out_pdf": str(out), "reverse_even": "false"})
