@@ -106,6 +106,7 @@ from app.ui.dialogs import (
     OutlineEditorDialog,
     PageBoxesDialog,
     PdfPrintDialog,
+    PreflightDialog,
     ProtectDialog,
     ResizePagesDialog,
     SanitizeDialog,
@@ -3314,6 +3315,7 @@ class MainWindow(QMainWindow):
             ("Compare with Another PDF...", "Compare", self.open_compare_pdfs_dialog),
             ("Document Audit (Fonts, Images & Links)...", "Document", self.open_document_audit_dialog),
             ("Annotations Summary Export...", "Review", self.open_annotations_summary_dialog),
+            ("Document Preflight & Statistics...", "Document", self.open_preflight_dialog),
             ("Run Local OCR (Tesseract)", "OCR", self.run_local_ocr),
             ("Calibrated Measurements...", "Tools", self.open_measurements_dialog),
             ("Optimize / Compress PDF...", "Save", self.open_optimize_dialog),
@@ -3521,6 +3523,14 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Annotations Summary", "Please open a PDF document first.")
             return
         dlg = AnnotationSummaryDialog(tab.engine.build_final_pdf_bytes(), parent=self)
+        dlg.exec()
+
+    def open_preflight_dialog(self) -> None:
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Preflight & Statistics", "Please open a PDF document first.")
+            return
+        dlg = PreflightDialog(tab.engine.build_final_pdf_bytes(), parent=self)
         dlg.exec()
 
     def open_document_audit_dialog(self) -> None:
