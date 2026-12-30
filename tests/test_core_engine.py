@@ -1763,3 +1763,63 @@ def test_add_link_guards_invalid_args_and_rect():
     for bad in ((True, 0, 50, 50), ("x", 0, 50, 50), (0, 0, float("nan"), 50), (50, 10, 50, 30)):
         with pytest.raises(ValueError, match="Link rect"):
             add_link(raw, 0, bad, uri="https://a.com")  # type: ignore[arg-type]
+
+
+def test_automation_validates_format_for_annots_and_toc_export(tmp_path):
+    from app.core.automation import execute_tool
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    pdf_path = tmp_path / "f.pdf"
+    pdf_path.write_bytes(create_sample_pdf_bytes())
+
+    with pytest.raises(ValueError, match="non-empty string"):
+        execute_tool("pdf_annots", {"pdf": str(pdf_path), "format": "   "})
+    with pytest.raises(ValueError, match="Unsupported TOC export format"):
+        execute_tool("pdf_toc_export", {"pdf": str(pdf_path), "format": "xml"})
+
+
+def test_import_toc_json_clamps_hierarchy_and_skips_bad_entries():
+    import json
+    from app.core.document_ops import export_toc_json, export_toc_markdown, import_toc_json
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    payload = json.dumps(
+        [
+            {"level": 4, "title": "Root\r\nTitle", "page": 1},
+            {"level": 9, "title": "Child", "page": 2},
+            {"level": "bad", "title": "SkipMe", "page": 1},
+            {"level": True, "title": "SkipBool", "page": 1},
+        ]
+    )
+    updated = import_toc_json(raw, payload)
+    exported = json.loads(export_toc_json(updated))
+    assert [(e["level"], e["page"]) for e in exported] == [(1, 1), (2, 2)]
+    md = export_toc_markdown(updated)
+    assert "- Root Title (p.1)" in md and "\r" not in md
+
+
+def test_export_measurements_csv_guards_bool_page_idx():
+    from app.core.document_ops import export_measurements_csv
+    from app.core.models import MeasurementItem
+
+    csv_txt = export_measurements_csv(
+        [MeasurementItem(page_idx=True, kind="distance", points=[(0, 0), (72, 0)], label="L")]  # type: ignore[arg-type]
+    )
+    assert "\n1,distance,L," in csv_txt or csv_txt.splitlines()[1].startswith("1,distance,L,")
+
+
+def test_export_annotations_markdown_normalizes_cr_newlines():
+    import pymupdf
+    from app.core.document_ops import export_annotations_summary
+
+    d = pymupdf.open()
+    try:
+        p = d.new_page()
+        p.add_text_annot((40, 40), "Line1\rLine2\nLine3")
+        raw = d.tobytes()
+    finally:
+        d.close()
+
+    md = str(export_annotations_summary(raw, fmt="markdown"))
+    assert "Line1 Line2 Line3" in md
