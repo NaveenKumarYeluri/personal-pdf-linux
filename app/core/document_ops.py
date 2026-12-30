@@ -2370,3 +2370,54 @@ def run_pdf_preflight(pdf_bytes: bytes) -> dict:
         "warnings": warn_count,
         "checks": checks,
     }
+
+
+def get_page_labels(pdf_bytes: bytes) -> list[str]:
+    """Return resolved logical page labels for every page in pdf_bytes."""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        return [str(doc[i].get_label() or str(i + 1)) for i in range(len(doc))]
+    finally:
+        doc.close()
+
+
+def set_page_labels(pdf_bytes: bytes, rules: list[dict]) -> bytes:
+    """Write PDF /PageLabels rules [{startpage, style, prefix, firstpagenum}] safely."""
+    if not isinstance(rules, list):
+        raise ValueError("Page label rules must be a list of dicts.")
+    clean_rules: list[dict] = []
+    valid_styles = {"D", "R", "r", "A", "a", ""}
+    for r in rules:
+        if not isinstance(r, dict):
+            continue
+        sp = r.get("startpage", 0)
+        fp = r.get("firstpagenum", 1)
+        if isinstance(sp, bool) or not isinstance(sp, int) or sp < 0:
+            raise ValueError("Page label 'startpage' must be a non-negative integer.")
+        if isinstance(fp, bool) or not isinstance(fp, int) or fp < 1:
+            raise ValueError("Page label 'firstpagenum' must be a positive integer.")
+        style = str(r.get("style", "D") or "")
+        if style not in valid_styles:
+            raise ValueError(f"Unsupported page label style: {style!r}. Use D, R, r, A, a, or ''.")
+        clean_rules.append(
+            {
+                "startpage": sp,
+                "style": style,
+                "prefix": str(r.get("prefix") or ""),
+                "firstpagenum": fp,
+            }
+        )
+    deduped: dict[int, dict] = {}
+    for item in clean_rules:
+        deduped[item["startpage"]] = item
+    sorted_rules = [deduped[k] for k in sorted(deduped.keys())]
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        total = len(doc)
+        for item in sorted_rules:
+            if item["startpage"] >= total:
+                raise ValueError(f"Page label startpage {item['startpage']} out of range ({total} page(s)).")
+        doc.set_page_labels(sorted_rules)
+        return doc.tobytes(deflate=True, garbage=3)
+    finally:
+        doc.close()
