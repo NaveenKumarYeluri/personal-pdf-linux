@@ -2979,3 +2979,57 @@ def verify_pdf_integrity(pdf_bytes: bytes) -> dict:
         }
     finally:
         doc.close()
+
+
+def get_page_dimensions_report(pdf_bytes: bytes) -> list[dict]:
+    """Return geometry info (pt, in, mm, orientation, rotation, label) for every page."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        report: list[dict] = []
+        for idx, page in enumerate(doc):
+            w_pt = float(page.rect.width)
+            h_pt = float(page.rect.height)
+            if abs(w_pt - h_pt) < 1.0:
+                orient = "square"
+            elif w_pt > h_pt:
+                orient = "landscape"
+            else:
+                orient = "portrait"
+            report.append(
+                {
+                    "page": idx + 1,
+                    "label": str(page.get_label() or str(idx + 1)),
+                    "width_pt": round(w_pt, 2),
+                    "height_pt": round(h_pt, 2),
+                    "width_in": round(w_pt / 72.0, 2),
+                    "height_in": round(h_pt / 72.0, 2),
+                    "width_mm": round(w_pt * 25.4 / 72.0, 1),
+                    "height_mm": round(h_pt * 25.4 / 72.0, 1),
+                    "orientation": orient,
+                    "rotation": int(page.rotation or 0) % 360,
+                }
+            )
+        return report
+    finally:
+        doc.close()
+
+
+def strip_pdf_links(pdf_bytes: bytes, *, external_only: bool = True) -> tuple[bytes, int]:
+    """Remove external URI links (or all links) across every page of pdf_bytes."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        removed = 0
+        for page in doc:
+            for lk in list(page.get_links() or []):
+                kind_code = int(lk.get("kind", pymupdf.LINK_NONE))
+                if external_only and kind_code != pymupdf.LINK_URI:
+                    continue
+                page.delete_link(lk)
+                removed += 1
+        return (doc.tobytes(deflate=True, garbage=3) if removed else pdf_bytes), removed
+    finally:
+        doc.close()

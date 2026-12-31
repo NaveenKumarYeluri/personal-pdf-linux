@@ -2439,3 +2439,46 @@ def test_sticky_note_pos_setter_guards_bool_and_non_finite():
             n.pos = bad  # type: ignore[assignment]
     n.pos = (30.5, 40.5)
     assert n.pos == (30.5, 40.5)
+
+
+def test_get_page_dimensions_report():
+    import pymupdf
+    from app.core.document_ops import get_page_dimensions_report
+
+    d = pymupdf.open()
+    try:
+        d.new_page(width=612, height=792)  # portrait Letter
+        d.new_page(width=792, height=612)  # landscape
+        d.new_page(width=300, height=300)  # square
+        raw = d.tobytes()
+    finally:
+        d.close()
+
+    rep = get_page_dimensions_report(raw)
+    assert [r["orientation"] for r in rep] == ["portrait", "landscape", "square"]
+    assert rep[0]["width_in"] == 8.5 and rep[0]["height_in"] == 11.0
+
+
+def test_strip_pdf_links_external_and_all():
+    from app.core.document_ops import add_link, list_links, strip_pdf_links
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = add_link(create_sample_pdf_bytes(), 0, (10, 10, 80, 30), uri="https://example.com")
+    raw = add_link(raw, 0, (10, 40, 80, 60), target_page_idx=1)
+
+    no_ext, cnt1 = strip_pdf_links(raw, external_only=True)
+    assert cnt1 == 1 and len(list_links(no_ext)) == 1
+    assert list_links(no_ext)[0]["kind"] == "goto"
+
+    no_any, cnt2 = strip_pdf_links(no_ext, external_only=False)
+    assert cnt2 == 1 and list_links(no_any) == []
+
+
+def test_doc_ops_page_dimensions_and_strip_links_validate_bytes():
+    from app.core.document_ops import get_page_dimensions_report, strip_pdf_links
+
+    with pytest.raises(ValueError, match="non-empty bytes"):
+        get_page_dimensions_report(b"")
+    with pytest.raises(ValueError, match="non-empty bytes"):
+        strip_pdf_links(None)  # type: ignore[arg-type]
+
