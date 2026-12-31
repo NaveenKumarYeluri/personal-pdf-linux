@@ -2,9 +2,9 @@
 
 > **Single Source of Truth:** This document replaces separate backlog, parity, feature-milestone, and bug files so AI agents and contributors only need to read and update **one** tracker per session.
 
-- **Upstream Windows Reference:** [personal-pdf-windows](https://github.com/NaveenKumarYeluri/personal-pdf-windows) (audited at **`71cd250`**)
+- **Upstream Windows Reference:** [personal-pdf-windows](https://github.com/NaveenKumarYeluri/personal-pdf-windows) (audited at **`71cd250`**; later milestones `MS-081`..`MS-110` synced from **`4242d8f`**)
 - **Feature Reference:** [storytold/pdfcraft](https://github.com/storytold/pdfcraft) (offline-first, zero telemetry)
-- **Execution Order:** **(1) Completed Core** -> **(2) Phase 1: Existing Windows Base App (`488fa0a`)** -> **(3) Phase 2: Newly Added Windows Features (`71cd250`, `MS-001`..`MS-010`)** -> **(4) Phase 3: PdfCraft Features (`MS-011`..`MS-080`)**.
+- **Execution Order:** **(1) Completed Core** -> **(2) Phase 1: Existing Windows Base App (`488fa0a`)** -> **(3) Phase 2: Newly Added Windows Features (`71cd250`, `MS-001`..`MS-010`)** -> **(4) Phase 3: PdfCraft Features (`MS-011`..`MS-080`)** -> **(5) Phase 4: Upstream M14–M16 (`MS-081`..`MS-110`)**.
 
 > **Update Rule:** When completing a task, flip `[ ]` to `[x]`, append the exact Linux commit hash (e.g., ``(`abc1234`)``), and mirror bug fixes in the **Bugs** section below.
 
@@ -267,6 +267,79 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
   Five CLI subcommands and automation tools (`pdf_verify`, `pdf_margins`, `pdf_strip_meta`, `pdf_export_md`, `pdf_label_rules`). — `5b88ca7`
   - `LNX-022` complete (`8667fcb`, `abd5867`, `0063d60`, `cbda980`, `c8e8aa3`, `9b5de04`, `1b2e5c7`, `5b88ca7`); full headless suite 543 passed; CI pending push.
 
+
+---
+
+## Phase 4 — Upstream M14–M16 Ports (`MS-081`..`MS-110`)
+
+Synced from `personal-pdf-windows` @ `4242d8f`. All features and guards below are ported to Linux.
+
+### FM14 — Page Geometry Report, Keyword Analysis, Cleanup Helpers & Selective Split
+- [x] **MS-081** **Per-Page Geometry Report (`get_page_dimensions_report`)** *(Win: `3b21978`; guard BUG-130)* — `app/core/document_ops.py`
+  Width/height (pt/in/mm), orientation, rotation, and label per page. — `4289087`
+- [x] **MS-082** **Strip Links (`strip_pdf_links`)** *(Win: `8dc4a1f`; guard BUG-131)* — `app/core/document_ops.py`
+  Removes external URI links or all links; returns `(bytes, removed)`. — `4289087`
+- [x] **MS-083** **Strip Annotations (`strip_pdf_annotations`)** *(Win: `be0d3e7`)* — `app/core/document_ops.py`
+  Removes non-widget annotations, keeping form widgets intact. — `c50b44f`
+- [x] **MS-084** **Strip Bookmarks / Outline (`strip_pdf_outline`)** *(Win: `293c3e2`)* — `app/core/document_ops.py`
+  Clears the outline tree and returns `(bytes, removed)`. — `5012eb5`
+- [x] **MS-085** **Top Keywords / Word Frequency (`compute_keyword_counts`)** *(Win: `f1f10ec`)* — `app/core/document_ops.py`
+  Top-N healed-text words with stop-word exclusion and length bounds. — `ce47001`
+- [x] **MS-086** **Find Pages Matching Text/Regex (`find_pages_matching`)** *(Win: `6ca0b4e`)* — `app/core/document_ops.py`
+  Returns 0-based page indices matching plain or regex text. — `9585afa`
+- [x] **MS-087** **Page Dimensions & Keywords Dialog (`PageInfoDialog`)** *(Win: `bff6682`)* — `app/ui/dialogs.py`, `app/ui/main_window.py`
+  Tabbed pages/keywords dialog with JSON export; palette action wired. — `6195265`
+- [x] **MS-088** **Quick Cleanup UI Actions** *(Win: `f37183a`)* — `app/ui/main_window.py`
+  Palette `Strip External Links`, `Strip All Annotations`, `Strip Bookmarks / Outline`. — `9b52337`
+- [x] **MS-089** **Split PDF by Matching Keyword (`split_pdf_by_keyword`)** *(Win: `17c35c1`)* — `app/core/document_ops.py`
+  Partitions matched vs other pages into separate buffers. — `1e950eb`
+- [x] **MS-090** **Expand CLI & Automation Registry (`page-info`, `keywords`, `find-pages`, `strip-links`, `strip-annots`, `strip-toc`)** *(Win: `0522833`)* — `app/core/automation.py`, `app/cli.py`
+  Six CLI subcommands and automation tools. — `475cfe0`
+
+### FM15 — Fingerprints, Redaction Verification, Outline/DPI Audit & Preflight Metadata
+- [x] **MS-091** **PDF Fingerprint Helper (`compute_pdf_fingerprint`)** *(Win: `cced2ce`)* — `app/core/document_ops.py`
+  SHA-256, byte size, header version, page count, trailer `/ID` presence. — `47899a0`
+- [x] **MS-092** **Redaction Verification Audit (`verify_redactions_absent`)** *(Win: `1fbc91a`; guard BUG-140)* — `app/core/document_ops.py`
+  Verifies sensitive patterns absent from healed text and metadata. — `82ccfe5`
+- [x] **MS-093** **Bookmark / Outline Integrity Check (`audit_pdf_outline`)** *(Win: `9ded9c5`; guard BUG-140)* — `app/core/document_ops.py`
+  Count, depth, empty titles, invalid pages, hierarchy jumps, healthy flag. — `d2c0920`
+- [x] **MS-094** **Image Effective DPI Audit (`audit_image_dpis`)** *(Win: `e3ed99a`)* — `app/core/document_ops.py`
+  Effective rendered DPI per placed image with low/ok/high status band. — `cba363a`
+- [x] **MS-095** **Extract Text by Page Range (`export_page_range_text`)** *(Win: `f18348c`; guard BUG-140)* — `app/core/document_ops.py`
+  Healed text for validated 1-based page ranges. — `44f2a36`
+- [x] **MS-096** **PDF Header Version Reader (`get_pdf_version`)** *(Win: `8ac04a0`)* — `app/core/document_ops.py`
+  Safe `%PDF-x.y` header parse. — `b920b56`
+- [x] **MS-097** **Text Annotations Extractor (`list_text_annotations`)** *(Win: `d9141fe`; guard BUG-140)* — `app/core/document_ops.py`
+  Structured sticky-note annotation dicts with author/content/rect. — `637d5b1`
+- [x] **MS-098** **Fingerprint & Version in `PreflightDialog`** *(Win: `978e0c7`)* — `app/ui/dialogs.py`
+  Displays PDF version and SHA-256 fingerprint in dialog and reports. — `1f034a7`
+- [x] **MS-099** **Strict MCP Client Compatibility (`resources/list`, `prompts/list`)** *(Win: `3bdb748`)* — `app/mcp_server.py`
+  Empty `resources`/`prompts` manifest replies. — `f121be7`
+- [x] **MS-100** **Expand CLI & Automation Registry (`fingerprint`, `verify-redact`, `audit-outline`, `image-dpis`, `range-text`)** *(Win: `3a4bbeb`)* — `app/core/automation.py`, `app/cli.py`
+  Five CLI subcommands and automation tools. — `151a2c4`
+
+### FM16 — Table/Link/Metadata Export, Range Rotate/Delete & Quick Summary
+- [x] **MS-101** **Table CSV Export (`export_page_tables_csv`)** *(Win: `f65adf5`)* — `app/core/document_ops.py`
+  PyMuPDF `find_tables()` extraction to RFC-4180 CSV. — `62b3dee`
+- [x] **MS-102** **Metadata JSON Export / Import (`export_metadata_json`, `import_metadata_json`)** *(Win: `d23a373`)* — `app/core/document_ops.py`
+  Classic metadata JSON round-trip. — `b04804b`
+- [x] **MS-103** **Rotate Pages by Range (`rotate_pages_by_range`)** *(Win: `0c16a7a`)* — `app/core/document_ops.py`
+  Range rotation by multiples of 90° preserving metadata/TOC. — `6f2491b`
+- [x] **MS-104** **Single-Open Quick Summary (`summarize_pdf_quick`)** *(Win: `9591867`)* — `app/core/document_ops.py`
+  One-open pages/version/size/metadata/counts summary. — `c09ba0d`
+- [x] **MS-105** **Title From Filename Helper (`title_from_filename`)** *(Win: `61e9a57`)* — `app/core/document_ops.py`
+  Readable title from sanitized PDF filename stem. — `c756559`
+- [x] **MS-106** **Export Hyperlinks Report (`export_links_report`)** *(Win: `cb4d4a8`)* — `app/core/document_ops.py`
+  External/GoTo links to JSON, Markdown, or CSV. — `7b3a6c7`
+- [x] **MS-107** **Delete Pages by Range (`delete_pages_by_range`)** *(Win: `9e51631`)* — `app/core/document_ops.py`
+  Range deletion enforcing the single-page invariant. — `4322775`
+- [x] **MS-108** **Range Rotate / Delete / Links Report UI Actions** *(Win: `3daf7a6`)* — `app/ui/main_window.py`
+  Palette actions for range rotate, range delete, and links export. — `24331f1`
+- [x] **MS-109** **Metadata JSON & Tables CSV Export UI Actions** *(Win: `9324525`)* — `app/ui/main_window.py`
+  Palette actions for metadata JSON and tables CSV export. — `c370412`
+- [x] **MS-110** **Expand CLI & Automation Registry (`summary`, `rotate-range`, `delete-range`, `export-links`, `tables-csv`, `meta-export`)** *(Win: `6c5fc72`)* — `app/core/automation.py`, `app/cli.py`
+  Six CLI subcommands and automation tools. — `08af543`
+
 > **Out of Scope:** Cloud accounts, telemetry/analytics, online e-sign servers, cloud-only AI, and WebAssembly/browser ports.
 
 ---
@@ -277,8 +350,8 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 | --- | --- | --- |
 | `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`, `automation`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`–`031`/`041`–`046`/`050`–`080` (`LNX-011`–`LNX-022`) |
 | `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-017`) |
-| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-080` | **Base Phase + `MS-001`..`MS-080` Ported** (`LNX-005`..`LNX-022`) |
-| Headless (`app/cli.py`, `app/core/automation.py`, `app/mcp_server.py`) | `MS-030`..`MS-032` + `MS-039` + `MS-049` + `MS-060`/`070`/`080` | **Ported** (`MS-030`..`MS-032`, `MS-039`, `MS-049`, `MS-060`, `MS-070`, `MS-080`; `LNX-017`–`LNX-022`) |
+| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-110` | **Base Phase + `MS-001`..`MS-110` Ported** (`LNX-005`..`LNX-022` + Phase 4 `MS-081`..`MS-110`) |
+| Headless (`app/cli.py`, `app/core/automation.py`, `app/mcp_server.py`) | `MS-030`..`MS-032` + `MS-039` + `MS-049` + `MS-060`/`070`/`080`/`090`/`099`/`100`/`110` | **Ported** (`MS-030`..`MS-032`, `MS-039`, `MS-049`, `MS-060`, `MS-070`, `MS-080`, `MS-090`, `MS-099`, `MS-100`, `MS-110`; `LNX-017`–`LNX-022` + Phase 4) |
 | Build & Artifacts | `windows-latest` / `.exe` | `archlinux:latest` / **Both `.AppImage` + `PKGBUILD`** |
 | Printing & Links | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF (`xdg-open`) |
 | Settings Storage | Windows Registry (`QSettings`) | `~/.config/Personal/Personal PDF Suite.conf` (XDG) |
@@ -346,3 +419,7 @@ Planned on both Windows and Linux (100% offline, zero cloud/telemetry):
 - `8667fcb`/`b6fd264` (`53d28cc` `BUG-110`) — `dialogs.py` (`PageLabelsDialog` preserves earlier rules)
 - `1428e23` (`02d3f58` `BUG-111`) — `dialogs.py` (`CornerStampDialog` rejects invalid hex color)
 - `80f19f2`, `b11cc4b` — `pdf_engine.py` (TOC bounds clamping & empty-dict prune)
+- `5eba83f` (`24a7a75` `BUG-113..116,120..122`, `685cb1e` `BUG-117`, `410d0a3` `BUG-118, BUG-119`) — `document_ops.py`/`models.py`/`sidebar.py` (metadata/TOC preservation, bool/non-string arg guards, `StickyNote.pos` finite check, sidebar bool indices & locked `note_reply`)
+- `3e1b3ba` (`1faae9a`/`fe4067e` `BUG-123`, `d8d4456` `BUG-124`, `3677d9a` `BUG-125, BUG-126`, `344beac` `BUG-127..129,132`, `fbb43d4` `BUG-133..139`) — `icons.py`/`theme.py`/`floating_bar.py`/`text_editor.py`/`ribbon.py` (icon cache normalization + size cap, accent hex validation, invalid color/align/size/zoom guards, ribbon safe QColor & non-string/bool/NaN guards)
+- `4289087` (`a4c1705` `BUG-130, BUG-131`) — `document_ops.py` (`get_page_dimensions_report`/`strip_pdf_links` non-empty bytes validation)
+- `82ccfe5`, `d2c0920`, `44f2a36`, `637d5b1` (`89876c9` `BUG-140..142`) — `document_ops.py` (non-empty bytes checks and outline hierarchy jump counting)
