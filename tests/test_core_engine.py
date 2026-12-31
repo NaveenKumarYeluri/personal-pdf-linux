@@ -2616,3 +2616,16 @@ def test_m14_automation_and_cli_subcommands(tmp_path, capsys):
     assert cli_main(["strip-annots", str(pdf_a), str(out_san)]) == 0
     assert cli_main(["strip-toc", str(pdf_a), str(out_sto)]) == 0
     assert all(p.exists() and p.stat().st_size > 0 for p in (out_slk, out_san, out_sto))
+
+
+def test_get_pdf_version_parses_header_safely():
+    import re
+    from app.core.document_ops import get_pdf_version
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    ver = get_pdf_version(create_sample_pdf_bytes())
+    assert re.match(r"^\d+\.\d+$", ver)
+    assert get_pdf_version(b"%PDF-2.0\n") == "2.0"
+    assert get_pdf_version(b"not-a-pdf") == ""
+    assert get_pdf_version(None) == ""  # type: ignore[arg-type]
+
