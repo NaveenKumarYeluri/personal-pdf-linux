@@ -3049,3 +3049,18 @@ def strip_pdf_annotations(pdf_bytes: bytes) -> tuple[bytes, int]:
         return (doc.tobytes(deflate=True, garbage=4, clean=True) if removed else pdf_bytes), removed
     finally:
         doc.close()
+
+
+def strip_pdf_outline(pdf_bytes: bytes) -> tuple[bytes, int]:
+    """Clear the document outline/bookmarks tree cleanly and return (bytes, removed_count)."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        old_toc = doc.get_toc(simple=True) or []
+        if not old_toc:
+            return pdf_bytes, 0
+        doc.set_toc([])
+        return doc.tobytes(deflate=True, garbage=3), len(old_toc)
+    finally:
+        doc.close()
