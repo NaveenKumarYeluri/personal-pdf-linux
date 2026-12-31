@@ -3205,3 +3205,47 @@ def verify_redactions_absent(
         if text_hits or meta_hits:
             leaks.append({"pattern": pat, "text_hits": text_hits, "metadata_hits": meta_hits})
     return {"clean": len(leaks) == 0, "leaks": leaks}
+
+
+def audit_pdf_outline(pdf_bytes: bytes) -> dict:
+    """Inspect outline/bookmarks for count, max nesting depth, empty titles, invalid pages, and hierarchy jumps."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        total_pages = len(doc)
+        toc = doc.get_toc(simple=True) or []
+    finally:
+        doc.close()
+
+    empty_titles = 0
+    invalid_pages = 0
+    hierarchy_errors = 0
+    max_depth = 0
+    prev_lvl = 0
+    for item in toc:
+        if not isinstance(item, (list, tuple)) or len(item) < 3:
+            continue
+        try:
+            lvl = int(item[0])
+            pg = int(item[2])
+        except (TypeError, ValueError):
+            invalid_pages += 1
+            continue
+        if lvl < 1 or (prev_lvl > 0 and lvl > prev_lvl + 1):
+            hierarchy_errors += 1
+        prev_lvl = max(1, lvl)
+        if lvl > max_depth:
+            max_depth = lvl
+        if not str(item[1] or "").strip():
+            empty_titles += 1
+        if pg < 1 or pg > total_pages:
+            invalid_pages += 1
+    return {
+        "count": len(toc),
+        "max_depth": max_depth,
+        "empty_titles": empty_titles,
+        "invalid_pages": invalid_pages,
+        "hierarchy_errors": hierarchy_errors,
+        "healthy": empty_titles == 0 and invalid_pages == 0 and hierarchy_errors == 0,
+    }
