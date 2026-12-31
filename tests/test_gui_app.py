@@ -8502,3 +8502,27 @@ def test_ribbon_guards_non_string_and_invalid_inputs(qtbot):
     rib.set_width_indicator(True)  # type: ignore[arg-type]
     rib.set_color_indicator(123)  # type: ignore[arg-type]
     assert rib._active_color_hex == "#ef4444"
+
+
+def test_page_info_dialog_tabs_and_export(qtbot, tmp_path, monkeypatch):
+    import pymupdf
+    from app.ui.dialogs import PageInfoDialog, QFileDialog
+
+    d = pymupdf.open()
+    try:
+        d.new_page(width=612, height=792).insert_text((50, 60), "contract contract invoice")
+        raw = d.tobytes()
+    finally:
+        d.close()
+
+    dlg = PageInfoDialog(raw)
+    qtbot.addWidget(dlg)
+    assert dlg.tabs.count() == 2
+    assert dlg.dims_list.count() == 1
+    assert dlg.kw_list.count() >= 1
+    assert "contract" in dlg.kw_list.item(0).text()
+
+    out_json = tmp_path / "info.json"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **kw: (str(out_json), "JSON Files (*.json)"))
+    dlg._export_json()
+    assert out_json.exists() and "keywords" in out_json.read_text(encoding="utf-8")
