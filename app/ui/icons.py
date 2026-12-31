@@ -50,23 +50,8 @@ _SVGS: dict[str, str] = {
 
 
 @lru_cache(maxsize=256)
-def make_icon(name: str, color: str = "#334155", size: int = 18) -> QIcon:
-    """Render a crisp HiDPI SVG icon in the requested stroke color.
-
-    Falls back to the ``pages`` icon if ``name`` is unknown.  Invalid ``color``
-    and non-positive ``size`` values are tolerated — the function always returns
-    a non-null ``QIcon``.
-    """
-    safe_size: int
-    if isinstance(size, bool) or not isinstance(size, int) or size < 1:
-        safe_size = 18
-    else:
-        safe_size = size
-
-    qcol = QColor(color or "#334155")
-    safe_color = qcol.name() if qcol.isValid() else "#334155"
-
-    body = _SVGS.get(name, _SVGS["pages"])
+def _make_icon_cached(safe_name: str, safe_color: str, safe_size: int) -> QIcon:
+    body = _SVGS.get(safe_name, _SVGS["pages"])
     svg_xml = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
         f'width="{safe_size}" height="{safe_size}" fill="none" stroke="{safe_color}" '
@@ -84,6 +69,26 @@ def make_icon(name: str, color: str = "#334155", size: int = 18) -> QIcon:
         pm.setDevicePixelRatio(float(scale))
         icon.addPixmap(pm)
     return icon
+
+
+def make_icon(name: str, color: str = "#334155", size: int = 18) -> QIcon:
+    """Render a crisp HiDPI SVG icon in the requested stroke color.
+
+    Falls back to the ``pages`` icon if ``name`` is unknown.  Invalid ``color``
+    and non-positive ``size`` values are tolerated — the function always returns
+    a non-null ``QIcon``.
+    """
+    safe_size = 18 if isinstance(size, bool) or not isinstance(size, int) or size < 1 else min(512, size)
+    raw_col = color if isinstance(color, str) and color.strip() else "#334155"
+    qcol = QColor(raw_col)
+    safe_color = qcol.name() if qcol.isValid() else "#334155"
+    safe_name = name if isinstance(name, str) else "pages"
+    return _make_icon_cached(safe_name, safe_color, safe_size)
+
+
+make_icon.cache_clear = _make_icon_cached.cache_clear  # type: ignore[attr-defined]
+make_icon.cache_info = _make_icon_cached.cache_info  # type: ignore[attr-defined]
+make_icon.cache_parameters = _make_icon_cached.cache_parameters  # type: ignore[attr-defined]
 
 
 _ERASER_CURSOR_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">

@@ -2,8 +2,18 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
+
+_HEX6_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _safe_accent(value: object, fallback: str) -> str:
+    if isinstance(value, str) and _HEX6_RE.match(value.strip()):
+        return value.strip()
+    return fallback
+
 
 ACCENT_PRESETS: list[tuple[str, str, str]] = [
     ("Acrobat Red", "#ea2e3f", "#d22333"),
@@ -28,6 +38,8 @@ def build_stylesheet(
     accent_hover: str = "#d22333",
 ) -> str:
     """Return a complete QSS string for the requested light/dark mode and accent colour."""
+    accent = _safe_accent(accent, "#ea2e3f")
+    accent_hover = _safe_accent(accent_hover, "#d22333")
     mode = "dark" if dark else "light"
     chev_down = _icon_path(f"chevron-down-{mode}.svg").as_posix()
     chev_up = _icon_path(f"chevron-up-{mode}.svg").as_posix()

@@ -8430,3 +8430,75 @@ def test_sidebar_guards_bool_indices_and_locked_note_reply():
 
     assert SidebarPanel._can_delete_annotation("note_reply", SimpleNamespace(locked=True)) is False
     assert SidebarPanel._can_delete_annotation("note_reply", SimpleNamespace(locked=False)) is True
+
+
+def test_ui_helpers_icons_theme_floating_bar_and_text_editor_guards(qtbot):
+    from app.core.models import TextBlock
+    from app.ui.floating_bar import FloatingFormatBar
+    from app.ui.icons import make_icon
+    from app.ui.text_editor import InPlaceTextEditor
+    from app.ui.theme import build_stylesheet
+
+    # BUG-123: icons guard non-string name/color and oversized sizes
+    ic = make_icon(["bad"], 123, 9999)  # type: ignore[arg-type]
+    assert not ic.isNull()
+
+    # BUG-124: theme rejects CSS injection accent values
+    css = build_stylesheet(dark=False, accent="red; } * { color: lime", accent_hover="bad")
+    assert "#ea2e3f" in css and "lime" not in css
+
+    # BUG-125, BUG-126: FloatingFormatBar guards bad sync values and non-string colors
+    fb = FloatingFormatBar()
+    qtbot.addWidget(fb)
+    fb.sync_from_state(None, True, False, False, False, False, 123, align=99)  # type: ignore[arg-type]
+    assert fb.size_spin.value() == 12
+    assert fb._current_color == "#000000"
+
+    # BUG-127, BUG-128, BUG-129, BUG-132: InPlaceTextEditor guards color/align/size/zoom
+    blk = TextBlock(
+        block_id="b1",
+        page_idx=0,
+        rect=(10, 10, 150, 40),
+        plain_text="Hello",
+        html="<p>Hello</p>",
+        font_family="Arial",
+        font_size=12.0,
+        is_bold=False,
+        is_italic=False,
+        color_hex="#000000",
+    )
+    ed = InPlaceTextEditor(blk, 1.0)
+    qtbot.addWidget(ed)
+    ed.set_text_color("not-a-color")
+    assert ed.pdf_block.color_hex == "#000000"
+    ed.set_alignment("diagonal")
+    assert ed.pdf_block.align == "left"
+    ed.set_font_size_pt(float("nan"))  # type: ignore[arg-type]
+    assert ed.pdf_block.font_size == 12.0
+    ed.sync_zoom(0.0)
+    ed.sync_zoom(True)  # type: ignore[arg-type]
+    assert ed.zoom == 1.0
+
+
+def test_ribbon_guards_non_string_and_invalid_inputs(qtbot):
+    from app.ui.ribbon import RibbonHeader, SelectionPropertiesBar, _safe_qcolor
+
+    assert _safe_qcolor(123).name() == "#000000"  # type: ignore[arg-type]
+    assert _safe_qcolor("bad", "#ef4444").name() == "#ef4444"
+
+    bar = SelectionPropertiesBar()
+    qtbot.addWidget(bar)
+    bar._set_color_btn(123)  # type: ignore[arg-type]
+    assert bar._current_color == "#000000"
+
+    rib = RibbonHeader()
+    qtbot.addWidget(rib)
+    rib.sync_theme_menu(True, 123)  # type: ignore[arg-type]
+    rib.update_recent_files([None, "   ", "C:/a.pdf"])  # type: ignore[list-item]
+    assert len(rib.recent_menu.actions()) == 3  # file + separator + clear
+    rib.update_page_info(True, False, 123)  # type: ignore[arg-type]
+    assert rib.lbl_page_total.text() == "/ 0"
+    rib.set_width_indicator(float("nan"))
+    rib.set_width_indicator(True)  # type: ignore[arg-type]
+    rib.set_color_indicator(123)  # type: ignore[arg-type]
+    assert rib._active_color_hex == "#ef4444"
