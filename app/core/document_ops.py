@@ -3033,3 +3033,19 @@ def strip_pdf_links(pdf_bytes: bytes, *, external_only: bool = True) -> tuple[by
         return (doc.tobytes(deflate=True, garbage=3) if removed else pdf_bytes), removed
     finally:
         doc.close()
+
+
+def strip_pdf_annotations(pdf_bytes: bytes) -> tuple[bytes, int]:
+    """Remove all non-widget PDF annotations across every page with GC rewrite."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        removed = 0
+        for page in doc:
+            for annot in list(page.annots() or []):
+                page.delete_annot(annot)
+                removed += 1
+        return (doc.tobytes(deflate=True, garbage=4, clean=True) if removed else pdf_bytes), removed
+    finally:
+        doc.close()
