@@ -372,7 +372,7 @@ def _safe_bates_int(value: object, default: int) -> int:
 
 def normalize_bates_config(cfg: dict | None) -> dict | None:
     """Return canonical Bates numbering configuration dict, or None."""
-    if not cfg:
+    if not isinstance(cfg, dict) or not cfg:
         return None
     return {
         "fmt": str(cfg.get("fmt") or "Page {page} of {total}"),
@@ -569,6 +569,8 @@ def get_metadata(pdf_bytes: bytes) -> dict[str, str | int]:
 
 def update_metadata(pdf_bytes: bytes, meta: dict[str, str]) -> bytes:
     """Update PDF Title, Author, Subject, and Keywords."""
+    if not isinstance(meta, dict):
+        return pdf_bytes
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:
         current = dict(doc.metadata or {})

@@ -2940,3 +2940,19 @@ def test_m16_automation_and_cli_subcommands(tmp_path, capsys):
     assert cli_main(["meta-export", str(pdf_a)]) == 0
     assert json.loads(capsys.readouterr().out)["pageCount"] == 2
     assert out_rot.exists() and out_del.exists()
+
+
+def test_normalize_bates_config_guards_non_dict_input():
+    from app.core.document_ops import normalize_bates_config
+
+    for bad in (None, "bad", 123, ["a"]):
+        assert normalize_bates_config(bad) is None  # type: ignore[arg-type]
+
+
+def test_update_metadata_guards_non_dict_meta():
+    from app.core.document_ops import update_metadata
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    raw = create_sample_pdf_bytes()
+    for bad in (None, "invalid", 123, ["title"]):
+        assert update_metadata(raw, bad) is raw  # type: ignore[arg-type]
