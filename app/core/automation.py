@@ -24,6 +24,7 @@ from app.core.document_ops import (
     detect_blank_pages,
     detect_image_only_pages,
     diff_pdf_text,
+    duplicate_pdf_pages,
     export_annotations_summary,
     export_form_summary_csv,
     export_full_audit_report,
@@ -38,14 +39,18 @@ from app.core.document_ops import (
     export_toc_json,
     export_toc_markdown,
     extract_clean_text,
+    extract_pdf_pages,
     find_pages_matching,
     flatten_pdf_all,
     get_metadata,
+    get_page_boxes,
     get_page_dimensions_report,
     get_page_label_rules,
+    get_page_labels,
     images_to_pdf,
     inspect_digital_signatures,
     inspect_security,
+    insert_blank_pages,
     interleave_pdfs,
     list_attachments,
     list_embedded_images,
@@ -53,12 +58,15 @@ from app.core.document_ops import (
     normalize_outline_hierarchy,
     normalize_page_sizes,
     optimize_pdf,
+    parse_page_ranges,
     remove_blank_pages,
     reverse_pdf_pages,
     rotate_pages_by_range,
     run_pdf_preflight,
     sanitize_pdf,
     search_and_redact_pdf,
+    set_page_box,
+    set_page_labels,
     split_pdf_into_n_parts,
     stamp_pages_text,
     strip_pdf_annotations,
@@ -510,6 +518,89 @@ def _tool_pages_jsonl(args: dict) -> dict:
 
 def _tool_classify_colors(args: dict) -> dict:
     return classify_page_colors(_read_pdf(str(args["pdf"])))
+
+
+
+def _range_indices(range_str: str, total_pages: int) -> list[int]:
+    indices: list[int] = []
+    for start, end in parse_page_ranges(range_str, total_pages):
+        indices.extend(range(start - 1, end))
+    return indices
+
+
+def _tool_extract_pages(args: dict) -> dict:
+    raw = _read_pdf(str(args["pdf"]))
+    total = int(get_metadata(raw)["pageCount"])
+    indices = _range_indices(str(args["ranges"]), total)
+    out = extract_pdf_pages(raw, indices)
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "pages": [i + 1 for i in indices], "bytes": len(out)}
+
+
+def _tool_duplicate_pages(args: dict) -> dict:
+    copies = _require_int_arg(args, "copies", 1)
+    raw = _read_pdf(str(args["pdf"]))
+    total = int(get_metadata(raw)["pageCount"])
+    indices = _range_indices(str(args["ranges"]), total)
+    out = duplicate_pdf_pages(raw, indices, copies=copies)
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {
+        "out_pdf": str(args["out_pdf"]),
+        "copies": copies,
+        "pages": [i + 1 for i in indices],
+        "bytes": len(out),
+    }
+
+
+def _tool_insert_blank(args: dict) -> dict:
+    position = _require_int_arg(args, "position", 0)
+    count = _require_int_arg(args, "count", 1)
+    out = insert_blank_pages(_read_pdf(str(args["pdf"])), position, count=count)
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "position": position, "count": count, "bytes": len(out)}
+
+
+def _tool_page_boxes(args: dict) -> dict:
+    page_idx = _require_int_arg(args, "page_idx", 0)
+    boxes = get_page_boxes(_read_pdf(str(args["pdf"])), page_idx)
+    return {"page": page_idx + 1, "boxes": {k: list(v) for k, v in boxes.items()}}
+
+
+def _tool_set_page_box(args: dict) -> dict:
+    box_name = str(args["box_name"])
+    rect = args.get("rect")
+    if not isinstance(rect, (list, tuple)) or len(rect) != 4:
+        raise ValueError("Argument 'rect' must contain exactly 4 numbers.")
+    page_indices: list[int] | None = None
+    raw_ranges = args.get("pages")
+    raw = _read_pdf(str(args["pdf"]))
+    if raw_ranges is not None and str(raw_ranges).strip():
+        total = int(get_metadata(raw)["pageCount"])
+        page_indices = _range_indices(str(raw_ranges), total)
+    out = set_page_box(raw, box_name, tuple(rect), page_indices)
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {
+        "out_pdf": str(args["out_pdf"]),
+        "box": box_name,
+        "pages": [i + 1 for i in page_indices] if page_indices is not None else "all",
+        "bytes": len(out),
+    }
+
+
+def _tool_page_labels(args: dict) -> dict:
+    labels = get_page_labels(_read_pdf(str(args["pdf"])))
+    return {"count": len(labels), "labels": labels}
+
+
+def _tool_set_page_labels(args: dict) -> dict:
+    rules = args.get("rules")
+    if isinstance(rules, str):
+        import json
+
+        rules = json.loads(rules)
+    out = set_page_labels(_read_pdf(str(args["pdf"])), rules)
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "rules": len(rules) if isinstance(rules, list) else 0, "bytes": len(out)}
 
 
 TOOL_REGISTRY: dict[str, ToolSpec] = {
@@ -1190,6 +1281,100 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
                 "required": ["pdf"],
             },
             handler=_tool_classify_colors,
+        ),
+        ToolSpec(
+            name="pdf_extract_pages",
+            description="Extract pages matching a 1-based range string into a new PDF.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "out_pdf": {"type": "string"},
+                    "ranges": {"type": "string"},
+                },
+                "required": ["pdf", "out_pdf", "ranges"],
+            },
+            handler=_tool_extract_pages,
+        ),
+        ToolSpec(
+            name="pdf_duplicate_pages",
+            description="Duplicate pages matching a 1-based range string in place by N copies.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "out_pdf": {"type": "string"},
+                    "ranges": {"type": "string"},
+                    "copies": {"type": "integer"},
+                },
+                "required": ["pdf", "out_pdf", "ranges"],
+            },
+            handler=_tool_duplicate_pages,
+        ),
+        ToolSpec(
+            name="pdf_insert_blank",
+            description="Insert blank pages at a 0-based position matching the neighbor page size.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "out_pdf": {"type": "string"},
+                    "position": {"type": "integer"},
+                    "count": {"type": "integer"},
+                },
+                "required": ["pdf", "out_pdf"],
+            },
+            handler=_tool_insert_blank,
+        ),
+        ToolSpec(
+            name="pdf_page_boxes",
+            description="Return MediaBox, CropBox, BleedBox, TrimBox, and ArtBox for a page.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}, "page_idx": {"type": "integer"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_page_boxes,
+        ),
+        ToolSpec(
+            name="pdf_set_page_box",
+            description="Update a named page geometry box (MediaBox/CropBox/BleedBox/TrimBox/ArtBox).",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "out_pdf": {"type": "string"},
+                    "box_name": {"type": "string"},
+                    "rect": {"type": "array"},
+                    "pages": {"type": "string"},
+                },
+                "required": ["pdf", "out_pdf", "box_name", "rect"],
+            },
+            handler=_tool_set_page_box,
+        ),
+        ToolSpec(
+            name="pdf_page_labels",
+            description="Return resolved logical page labels for every page.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_page_labels,
+        ),
+        ToolSpec(
+            name="pdf_set_page_labels",
+            description="Write PDF /PageLabels rules [{startpage, style, prefix, firstpagenum}].",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "out_pdf": {"type": "string"},
+                    "rules": {"type": "array"},
+                },
+                "required": ["pdf", "out_pdf", "rules"],
+            },
+            handler=_tool_set_page_labels,
         ),
     )
 }

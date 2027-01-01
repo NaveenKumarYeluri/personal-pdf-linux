@@ -30,6 +30,7 @@ from app.core.document_ops import (
     delete_pages_by_range,
     detect_blank_pages,
     detect_image_only_pages,
+    duplicate_pdf_pages,
     diff_pdf_text,
     export_annotations_summary,
     export_form_summary_csv,
@@ -46,15 +47,19 @@ from app.core.document_ops import (
     export_toc_json,
     export_toc_markdown,
     extract_clean_text,
+    extract_pdf_pages,
     find_pages_matching,
     flatten_pdf_all,
     get_metadata,
+    get_page_boxes,
     get_page_dimensions_report,
+    get_page_labels,
     get_page_label_rules,
     images_to_pdf,
     impose_pages,
     inspect_digital_signatures,
     inspect_security,
+    insert_blank_pages,
     interleave_pdfs,
     list_attachments,
     list_embedded_images,
@@ -63,6 +68,7 @@ from app.core.document_ops import (
     normalize_outline_hierarchy,
     normalize_page_sizes,
     optimize_pdf,
+    parse_page_ranges,
     organize_pages,
     remove_blank_pages,
     resize_pages,
@@ -71,6 +77,8 @@ from app.core.document_ops import (
     run_pdf_preflight,
     sanitize_pdf,
     search_and_redact_pdf,
+    set_page_box,
+    set_page_labels,
     split_pdf_by_ranges,
     split_pdf_into_n_parts,
     stamp_pages_text,
@@ -442,7 +450,52 @@ def build_parser() -> argparse.ArgumentParser:
     p_clc.add_argument("pdf")
     p_clc.add_argument("--json", action="store_true")
 
+    p_exg = sub.add_parser("extract-pages", help="Extract 1-based page ranges into a new PDF")
+    p_exg.add_argument("pdf")
+    p_exg.add_argument("ranges")
+    p_exg.add_argument("out_pdf")
+
+    p_dup = sub.add_parser("duplicate-pages", help="Duplicate 1-based page ranges in place")
+    p_dup.add_argument("pdf")
+    p_dup.add_argument("ranges")
+    p_dup.add_argument("out_pdf")
+    p_dup.add_argument("--copies", type=int, default=1)
+
+    p_ibl = sub.add_parser("insert-blank", help="Insert blank pages at a 0-based position")
+    p_ibl.add_argument("pdf")
+    p_ibl.add_argument("out_pdf")
+    p_ibl.add_argument("--position", type=int, default=0)
+    p_ibl.add_argument("--count", type=int, default=1)
+
+    p_pbx = sub.add_parser("page-boxes", help="Report page geometry boxes for one page")
+    p_pbx.add_argument("pdf")
+    p_pbx.add_argument("--page", type=int, default=1)
+    p_pbx.add_argument("--json", action="store_true")
+
+    p_spb = sub.add_parser("set-page-box", help="Update a named page geometry box (MediaBox/CropBox/BleedBox/TrimBox/ArtBox)")
+    p_spb.add_argument("pdf")
+    p_spb.add_argument("box_name", choices=["MediaBox", "CropBox", "BleedBox", "TrimBox", "ArtBox"])
+    p_spb.add_argument("rect", nargs=4, type=float)
+    p_spb.add_argument("out_pdf")
+    p_spb.add_argument("--pages", help="1-based page ranges (default: all pages)")
+
+    p_plb = sub.add_parser("page-labels", help="Report resolved logical page labels")
+    p_plb.add_argument("pdf")
+    p_plb.add_argument("--json", action="store_true")
+
+    p_splb = sub.add_parser("set-page-labels", help="Write /PageLabels rules from JSON [{startpage, style, prefix, firstpagenum}]")
+    p_splb.add_argument("pdf")
+    p_splb.add_argument("rules_json")
+    p_splb.add_argument("out_pdf")
+
     return parser
+
+
+def _range_indices(range_str: str, total_pages: int) -> list[int]:
+    indices: list[int] = []
+    for start, end in parse_page_ranges(range_str, total_pages):
+        indices.extend(range(start - 1, end))
+    return indices
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -919,6 +972,56 @@ def main(argv: list[str] | None = None) -> int:
             if args.json
             else f"color={len(rep['color_pages'])} grayscale={len(rep['grayscale_pages'])} blank={len(rep['blank_pages'])}"
         )
+        return 0
+
+    if cmd == "extract-pages":
+        raw = _read_bytes(args.pdf)
+        total = int(get_metadata(raw)["pageCount"])
+        indices = _range_indices(args.ranges, total)
+        write_bytes_atomic(args.out_pdf, extract_pdf_pages(raw, indices))
+        print(f"Extracted {len(indices)} page(s)")
+        return 0
+
+    if cmd == "duplicate-pages":
+        raw = _read_bytes(args.pdf)
+        total = int(get_metadata(raw)["pageCount"])
+        indices = _range_indices(args.ranges, total)
+        write_bytes_atomic(args.out_pdf, duplicate_pdf_pages(raw, indices, copies=args.copies))
+        print(f"Duplicated {len(indices)} page(s) x{args.copies}")
+        return 0
+
+    if cmd == "insert-blank":
+        write_bytes_atomic(args.out_pdf, insert_blank_pages(_read_bytes(args.pdf), args.position, count=args.count))
+        print(f"Inserted {args.count} blank page(s)")
+        return 0
+
+    if cmd == "page-boxes":
+        if args.page < 1:
+            raise ValueError("Page number must be 1 or greater.")
+        boxes = get_page_boxes(_read_bytes(args.pdf), args.page - 1)
+        if args.json:
+            print(json.dumps({k: list(v) for k, v in boxes.items()}, indent=2))
+        else:
+            print(boxes)
+        return 0
+
+    if cmd == "set-page-box":
+        raw = _read_bytes(args.pdf)
+        indices = None
+        if args.pages:
+            total = int(get_metadata(raw)["pageCount"])
+            indices = _range_indices(args.pages, total)
+        write_bytes_atomic(args.out_pdf, set_page_box(raw, args.box_name, tuple(args.rect), indices))
+        return 0
+
+    if cmd == "page-labels":
+        labels = get_page_labels(_read_bytes(args.pdf))
+        print(json.dumps(labels) if args.json else f"{len(labels)} label(s)")
+        return 0
+
+    if cmd == "set-page-labels":
+        rules = json.loads(args.rules_json)
+        write_bytes_atomic(args.out_pdf, set_page_labels(_read_bytes(args.pdf), rules))
         return 0
 
     return 1

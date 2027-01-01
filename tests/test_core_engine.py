@@ -3633,3 +3633,118 @@ def test_m18_automation_and_cli_subcommands(tmp_path, capsys):
 
     assert cli_main(["classify-colors", str(pdf_a), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["color_pages"] == [1]
+
+
+def test_phase6_page_operations_automation_and_cli(tmp_path, capsys):
+    import json
+    import pymupdf
+    from app.cli import main as cli_main
+    from app.core.automation import execute_tool, list_tools
+
+    doc = pymupdf.open()
+    for lbl in ("Alpha", "Beta", "Gamma"):
+        doc.new_page(width=400, height=600).insert_text((40, 60), lbl)
+    raw = doc.tobytes()
+    doc.close()
+
+    src = tmp_path / "pages.pdf"
+    src.write_bytes(raw)
+
+    names = {t["name"] for t in list_tools()}
+    for expected in (
+        "pdf_extract_pages",
+        "pdf_duplicate_pages",
+        "pdf_insert_blank",
+        "pdf_page_boxes",
+        "pdf_set_page_box",
+        "pdf_page_labels",
+        "pdf_set_page_labels",
+    ):
+        assert expected in names
+
+    # Automation handlers
+    ex_auto = tmp_path / "ex_auto.pdf"
+    res = execute_tool("pdf_extract_pages", {"pdf": str(src), "out_pdf": str(ex_auto), "ranges": "1, 3"})
+    assert res["pages"] == [1, 3]
+    d = pymupdf.open(ex_auto)
+    try:
+        assert [p.get_text("text").strip() for p in d] == ["Alpha", "Gamma"]
+    finally:
+        d.close()
+
+    dup_auto = tmp_path / "dup_auto.pdf"
+    res = execute_tool(
+        "pdf_duplicate_pages", {"pdf": str(src), "out_pdf": str(dup_auto), "ranges": "2", "copies": 2}
+    )
+    assert res["copies"] == 2
+    d = pymupdf.open(dup_auto)
+    try:
+        assert len(d) == 5
+        assert [p.get_text("text").strip() for p in d] == ["Alpha", "Beta", "Beta", "Beta", "Gamma"]
+    finally:
+        d.close()
+
+    blank_auto = tmp_path / "blank_auto.pdf"
+    res = execute_tool("pdf_insert_blank", {"pdf": str(src), "out_pdf": str(blank_auto), "position": 1, "count": 1})
+    assert res["count"] == 1
+    d = pymupdf.open(blank_auto)
+    try:
+        assert len(d) == 4 and d[1].get_text("text").strip() == ""
+    finally:
+        d.close()
+
+    boxes = execute_tool("pdf_page_boxes", {"pdf": str(src), "page_idx": 0})["boxes"]
+    assert set(boxes) == {"MediaBox", "CropBox", "BleedBox", "TrimBox", "ArtBox"}
+    assert abs(boxes["MediaBox"][2] - 400.0) < 0.5
+
+    box_auto = tmp_path / "box_auto.pdf"
+    res = execute_tool(
+        "pdf_set_page_box",
+        {"pdf": str(src), "out_pdf": str(box_auto), "box_name": "CropBox", "rect": [10, 10, 300, 500], "pages": "1"},
+    )
+    assert res["box"] == "CropBox"
+    d = pymupdf.open(box_auto)
+    try:
+        assert abs(d[0].cropbox.width - 290.0) < 0.5
+        assert abs(d[1].cropbox.width - 400.0) < 0.5
+    finally:
+        d.close()
+
+    assert execute_tool("pdf_page_labels", {"pdf": str(src)})["count"] == 3
+    lbl_auto = tmp_path / "lbl_auto.pdf"
+    res = execute_tool(
+        "pdf_set_page_labels",
+        {"pdf": str(src), "out_pdf": str(lbl_auto), "rules": [{"startpage": 0, "style": "r", "prefix": "P-", "firstpagenum": 1}]},
+    )
+    assert res["rules"] == 1
+    assert execute_tool("pdf_page_labels", {"pdf": str(lbl_auto)})["labels"] == ["P-i", "P-ii", "P-iii"]
+
+    # CLI subcommands
+    ex_cli = tmp_path / "ex_cli.pdf"
+    assert cli_main(["extract-pages", str(src), "2", str(ex_cli)]) == 0
+    assert "Extracted 1 page(s)" in capsys.readouterr().out
+
+    dup_cli = tmp_path / "dup_cli.pdf"
+    assert cli_main(["duplicate-pages", str(src), "1", str(dup_cli), "--copies", "1"]) == 0
+    assert "Duplicated 1 page(s) x1" in capsys.readouterr().out
+
+    blank_cli = tmp_path / "blank_cli.pdf"
+    assert cli_main(["insert-blank", str(src), str(blank_cli), "--position", "0"]) == 0
+    assert "Inserted 1 blank page(s)" in capsys.readouterr().out
+
+    assert cli_main(["page-boxes", str(src), "--page", "1", "--json"]) == 0
+    assert "MediaBox" in json.loads(capsys.readouterr().out)
+
+    box_cli = tmp_path / "box_cli.pdf"
+    assert cli_main(["set-page-box", str(src), "TrimBox", "5", "5", "350", "550", str(box_cli), "--pages", "1-2"]) == 0
+    assert box_cli.exists()
+    capsys.readouterr()
+
+    assert cli_main(["page-labels", str(src), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == ["1", "2", "3"]
+
+    lbl_cli = tmp_path / "lbl_cli.pdf"
+    rules_json = json.dumps([{"startpage": 0, "style": "r", "prefix": "Q-", "firstpagenum": 1}])
+    assert cli_main(["set-page-labels", str(src), rules_json, str(lbl_cli)]) == 0
+    assert cli_main(["page-labels", str(lbl_cli), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == ["Q-i", "Q-ii", "Q-iii"]
