@@ -2,9 +2,9 @@
 
 > **Single Source of Truth:** This document replaces separate backlog, parity, feature-milestone, and bug files so AI agents and contributors only need to read and update **one** tracker per session.
 
-- **Upstream Windows Reference:** [personal-pdf-windows](https://github.com/NaveenKumarYeluri/personal-pdf-windows) (audited at **`71cd250`**; later milestones `MS-081`..`MS-110` synced from **`4242d8f`**)
+- **Upstream Windows Reference:** [personal-pdf-windows](https://github.com/NaveenKumarYeluri/personal-pdf-windows) (audited at **`71cd250`**; later milestones `MS-081`..`MS-110` synced from **`4242d8f`**, `MS-111`..`MS-130` from **`9aa1486`**)
 - **Feature Reference:** [storytold/pdfcraft](https://github.com/storytold/pdfcraft) (offline-first, zero telemetry)
-- **Execution Order:** **(1) Completed Core** -> **(2) Phase 1: Existing Windows Base App (`488fa0a`)** -> **(3) Phase 2: Newly Added Windows Features (`71cd250`, `MS-001`..`MS-010`)** -> **(4) Phase 3: PdfCraft Features (`MS-011`..`MS-080`)** -> **(5) Phase 4: Upstream M14–M16 (`MS-081`..`MS-110`)**.
+- **Execution Order:** **(1) Completed Core** -> **(2) Phase 1: Existing Windows Base App (`488fa0a`)** -> **(3) Phase 2: Newly Added Windows Features (`71cd250`, `MS-001`..`MS-010`)** -> **(4) Phase 3: PdfCraft Features (`MS-011`..`MS-080`)** -> **(5) Phase 4: Upstream M14–M16 (`MS-081`..`MS-110`)** -> **(6) Phase 5: Upstream M17–M18 (`MS-111`..`MS-130`)**.
 
 > **Update Rule:** When completing a task, flip `[ ]` to `[x]`, append the exact Linux commit hash (e.g., ``(`abc1234`)``), and mirror bug fixes in the **Bugs** section below.
 
@@ -340,6 +340,55 @@ Synced from `personal-pdf-windows` @ `4242d8f`. All features and guards below ar
 - [x] **MS-110** **Expand CLI & Automation Registry (`summary`, `rotate-range`, `delete-range`, `export-links`, `tables-csv`, `meta-export`)** *(Win: `6c5fc72`)* — `app/core/automation.py`, `app/cli.py`
   Six CLI subcommands and automation tools. — `08af543`
 
+
+---
+
+## Phase 5 — Upstream M17–M18 Ports (`MS-111`..`MS-130`, synced from `9aa1486`)
+
+### FM17 — Forms Audits, Page Size Normalization, Balanced Split & Full Audit Reports
+- [x] **MS-111** **Form Field Audit Summary (`audit_form_fields`)** *(Win: `688178e`)* — `app/core/document_ops.py`
+  By-type counts, required/read-only totals, and missing required field names. — `4143a5d`
+- [x] **MS-112** **Form Summary CSV (`export_form_summary_csv`)** *(Win: `de95dc3`)* — `app/core/document_ops.py`
+  RFC-4180 CSV of page, name, type, required, read-only, value, and tooltip. — `68a90af`
+- [x] **MS-113** **Orientation-Aware Page Size Normalization (`normalize_page_sizes`)** *(Win: `87761f9`)* — `app/core/document_ops.py`
+  Scales all pages to a preset while preserving landscape/portrait, metadata, and TOC. — `7e3500b`
+- [x] **MS-114** **Balanced Split Into N Parts (`split_pdf_into_n_parts`)** *(Win: `537b873`)* — `app/core/document_ops.py`
+  Near-equal contiguous chunks with remapped TOC entries. — `9ffe39a`
+- [x] **MS-115** **Blank Cleanup + Optimize Pipeline (`cleanup_and_optimize_pdf`)** *(Win: `a1d260f`)* — `app/core/document_ops.py`
+  Removes blank pages (single-page invariant) then optimizes, returning size stats. — `516bd3b`
+- [x] **MS-116** **Nested HTML Outline Export (`export_toc_html`)** *(Win: `c29aeff`)* — `app/core/document_ops.py`
+  HTML-escaped nested `<ul><li>` outline with page anchors. — `c77f6c8`
+- [x] **MS-117** **Full Combined Audit Report (`export_full_audit_report`)** *(Win: `b761a05`)* — `app/core/document_ops.py`
+  Summary, fingerprint, preflight, outline, forms, and top keywords as JSON or Markdown. — `b52cafa`
+- [x] **MS-118** **Form Audit / Full Audit / Cleanup Optimize UI Actions** *(Win: `c5e0140`)* — `app/ui/main_window.py`
+  Palette actions for form audit, full audit report export, and cleanup+optimize. — `4e39453`
+- [x] **MS-119** **Split Into N Parts & Normalize Page Sizes UI Actions** *(Win: `7da8d04`)* — `app/ui/main_window.py`
+  Palette actions for balanced N-part split and orientation-matched normalize sizes. — `ae4d592`
+- [x] **MS-120** **Expand CLI & Automation Registry (`audit-forms`, `forms-csv`, `normalize-sizes`, `split-parts`, `full-audit`, `toc-html`)** *(Win: `a681638`)* — `app/core/automation.py`, `app/cli.py`
+  Six CLI subcommands and automation tools. — `20efd21`
+
+### FM18 — Text Diff, Outline Repair, Image-to-PDF, Contact Sheets & Export Pipelines
+- [x] **MS-121** **Unified PDF Text Diff (`diff_pdf_text`)** *(Win: `2e96596`)* — `app/core/document_ops.py`
+  Unified line diff with added/removed counts and identical flag. — `984168d`
+- [x] **MS-122** **Outline Hierarchy Repair (`normalize_outline_hierarchy`)** *(Win: `461e458`)* — `app/core/document_ops.py`
+  Fixes level jumps, clamps page targets, normalizes whitespace, drops blanks. — `883b4c5`
+- [x] **MS-123** **Images to PDF Converter (`images_to_pdf`)** *(Win: `6ec0d05`)* — `app/core/document_ops.py`
+  Assembles PNG/JPEG buffers into a multi-page PDF with optional preset/margin. — `37fdc99`
+- [x] **MS-124** **Contact Sheet PDF Generator (`build_contact_sheet_pdf`)** *(Win: `86d555c`)* — `app/core/document_ops.py`
+  Thumbnail grid with page labels and sheet pagination. — `bef744b`
+- [x] **MS-125** **Per-Page JSONL Exporter (`export_pages_jsonl`)** *(Win: `af42413`)* — `app/core/document_ops.py`
+  Emits `{page, label, char_count, word_count, text}` per line. — `2018451`
+- [x] **MS-126** **Selective Metadata Redaction (`redact_metadata_fields`)** *(Win: `f88fc1f`)* — `app/core/document_ops.py`
+  Clears/replaces chosen classic metadata keys while preserving others. — `dacd23c`
+- [x] **MS-127** **Page Color / Grayscale / Blank Classifier (`classify_page_colors`)** *(Win: `581f049`)* — `app/core/document_ops.py`
+  Low-DPI thumbnail sampling to classify each page. — `045cc32`
+- [x] **MS-128** **Text Diff / Contact Sheet / Color Classify UI Actions** *(Win: `10db4fe`)* — `app/ui/main_window.py`
+  Palette actions for text diff export, contact sheet generation, and color classification. — `3d803b1`
+- [x] **MS-129** **Normalize Bookmarks & Export Pages JSONL UI Actions** *(Win: `7ce1839`)* — `app/ui/main_window.py`
+  Palette actions for outline normalization and JSONL export. — `5b8e00e`
+- [x] **MS-130** **Expand CLI & Automation Registry (`text-diff`, `normalize-toc`, `images-to-pdf`, `contact-sheet`, `pages-jsonl`, `classify-colors`)** *(Win: `05545d0`)* — `app/core/automation.py`, `app/cli.py`
+  Six CLI subcommands and automation tools. — `84ff573`
+
 > **Out of Scope:** Cloud accounts, telemetry/analytics, online e-sign servers, cloud-only AI, and WebAssembly/browser ports.
 
 ---
@@ -348,10 +397,10 @@ Synced from `personal-pdf-windows` @ `4242d8f`. All features and guards below ar
 
 | Area | Windows Edition (`71cd250`) | Linux Edition |
 | --- | --- | --- |
-| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`, `automation`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`–`031`/`041`–`046`/`050`–`080` (`LNX-011`–`LNX-022`) |
+| `app/core/*` (`models`, `ligatures`, `fonts`, `signature`, `document_ops`, `platform_paths`, `automation`) | Registry fonts, Win paths | **Ported** (`fontconfig`, XDG paths) + `MS-007`/`008`/`010`/`014`–`031`/`041`–`046`/`050`–`080`/`111`–`117`/`121`–`127` (`LNX-011`–`LNX-022`) |
 | `app/core/pdf_engine.py` | Full + `MS-004`/`006`/`009`/`013` | **Ported** (`MS-004`, `MS-006`–`MS-009`, `MS-013`; `LNX-010`–`LNX-017`) |
-| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-110` | **Base Phase + `MS-001`..`MS-110` Ported** (`LNX-005`..`LNX-022` + Phase 4 `MS-081`..`MS-110`) |
-| Headless (`app/cli.py`, `app/core/automation.py`, `app/mcp_server.py`) | `MS-030`..`MS-032` + `MS-039` + `MS-049` + `MS-060`/`070`/`080`/`090`/`099`/`100`/`110` | **Ported** (`MS-030`..`MS-032`, `MS-039`, `MS-049`, `MS-060`, `MS-070`, `MS-080`, `MS-090`, `MS-099`, `MS-100`, `MS-110`; `LNX-017`–`LNX-022` + Phase 4) |
+| `app/ui/*` (`theme`, `icons`, `floating_bar`, `text_editor`, `sidebar`, `ribbon`, `page_widget`, `main_window`, `dialogs`) | Complete + `MS-001`..`MS-130` | **Base Phase + `MS-001`..`MS-130` Ported** (`LNX-005`..`LNX-022` + Phase 4 `MS-081`..`MS-110` + Phase 5 `MS-111`..`MS-130`) |
+| Headless (`app/cli.py`, `app/core/automation.py`, `app/mcp_server.py`) | `MS-030`..`MS-032` + `MS-039` + `MS-049` + `MS-060`/`070`/`080`/`090`/`099`/`100`/`110`/`120`/`130` | **Ported** (`MS-030`..`MS-032`, `MS-039`, `MS-049`, `MS-060`, `MS-070`, `MS-080`, `MS-090`, `MS-099`, `MS-100`, `MS-110`, `MS-120`, `MS-130`; `LNX-017`–`LNX-022` + Phases 4–5) |
 | Build & Artifacts | `windows-latest` / `.exe` | `archlinux:latest` / **Both `.AppImage` + `PKGBUILD`** |
 | Printing & Links | Qt6 `QPrinter` + `OleInitialize` | Qt6 `QPrinter` + CUPS + Save as PDF (`xdg-open`) |
 | Settings Storage | Windows Registry (`QSettings`) | `~/.config/Personal/Personal PDF Suite.conf` (XDG) |
@@ -421,5 +470,10 @@ Synced from `personal-pdf-windows` @ `4242d8f`. All features and guards below ar
 - `80f19f2`, `b11cc4b` — `pdf_engine.py` (TOC bounds clamping & empty-dict prune)
 - `5eba83f` (`24a7a75` `BUG-113..116,120..122`, `685cb1e` `BUG-117`, `410d0a3` `BUG-118, BUG-119`) — `document_ops.py`/`models.py`/`sidebar.py` (metadata/TOC preservation, bool/non-string arg guards, `StickyNote.pos` finite check, sidebar bool indices & locked `note_reply`)
 - `3e1b3ba` (`1faae9a`/`fe4067e` `BUG-123`, `d8d4456` `BUG-124`, `3677d9a` `BUG-125, BUG-126`, `344beac` `BUG-127..129,132`, `fbb43d4` `BUG-133..139`) — `icons.py`/`theme.py`/`floating_bar.py`/`text_editor.py`/`ribbon.py` (icon cache normalization + size cap, accent hex validation, invalid color/align/size/zoom guards, ribbon safe QColor & non-string/bool/NaN guards)
+- `0fff975` (`72f200d` `BUG-143`) — `page_widget.py` (`_qcolor` guards non-string hex and non-finite/bool alpha)
+- `764c3f0` (`b80ebcd` `BUG-051`, `790c8fb` `BUG-052`) — `document_ops.py` (`normalize_bates_config` guards non-dict input; `update_metadata` returns input unchanged for non-dict meta)
+- `599129d` (`ba8388e` `BUG-144..152`) — `document_ops.py` (Bates position whitelist + string-only fields, `_pdf_ascii_string_literal` via `_escape_pdf_str`, OCG regex whitespace fix, image list/extract bytes validation, bool-safe link `target_page`, table-cell whitespace collapse, scalar-only metadata JSON import, no-op 360° range rotate, links report whitespace collapse)
+- `b135bb2` (`69a29d6` `BUG-153..157`) — `mcp_server.py`/`document_ops.py` (non-finite float JSON-RPC id, whitespace-only method, bad regex → `ValueError`, validated/precompiled redaction patterns, bool outline level/page invalid)
+- `ccd10c8` (`a1dd073` `BUG-158..162`) — `document_ops.py` (non-empty bytes validation and immutable `bytes` no-op returns in `strip_pdf_links`/`strip_pdf_annotations`/`strip_pdf_outline`/`import_text_annotations_json`/`add_page_margins`)
 - `4289087` (`a4c1705` `BUG-130, BUG-131`) — `document_ops.py` (`get_page_dimensions_report`/`strip_pdf_links` non-empty bytes validation)
 - `82ccfe5`, `d2c0920`, `44f2a36`, `637d5b1` (`89876c9` `BUG-140..142`) — `document_ops.py` (non-empty bytes checks and outline hierarchy jump counting)
