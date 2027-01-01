@@ -45,7 +45,19 @@ _SVGS: dict[str, str] = {
     "down": '<polyline points="6 9 12 15 18 9"/>',
     "page_up": '<path d="M12 19V5"/><polyline points="6 11 12 5 18 11"/>',
     "page_down": '<path d="M12 5v14"/><polyline points="6 13 12 19 18 13"/>',
+        "chevron_left": '<polyline points="15 18 9 12 15 6"/>',
+    "chevron_right": '<polyline points="9 18 15 12 9 6"/>',
+    "up": '<polyline points="18 15 12 9 6 15"/>',
+    "down": '<polyline points="6 9 12 15 18 9"/>',
+    "page_up": '<path d="M12 19V5"/><polyline points="6 11 12 5 18 11"/>',
+    "page_down": '<path d="M12 5v14"/><polyline points="6 13 12 19 18 13"/>',
     "fit_width": '<path d="M4 5v14"/><path d="M20 5v14"/><polyline points="9 8 5 12 9 16"/><polyline points="15 8 19 12 15 16"/><line x1="6" y1="12" x2="18" y2="12"/>',
+    "arrow_left": '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>',
+    "arrow_right": '<line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>',
+    "arrow_up": '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>',
+    "arrow_down": '<line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>',
+    "scroll_bar": '<rect x="4" y="2" width="16" height="20" rx="3"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="17" x2="16" y2="17"/>',
+    "close": '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
 }
 
 
