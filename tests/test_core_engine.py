@@ -3844,3 +3844,111 @@ def test_phase6_form_operations_automation_and_cli(tmp_path, capsys):
 
     assert cli_main(["missing-required", str(cli_import), "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == []
+
+
+def test_phase6_attachments_annotations_links(tmp_path, capsys):
+    import json
+    import pymupdf
+    from app.cli import main as cli_main
+    from app.core.automation import execute_tool, list_tools
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    src = tmp_path / "extra.pdf"
+    src.write_bytes(create_sample_pdf_bytes())
+
+    names = {t["name"] for t in list_tools()}
+    for expected in (
+        "pdf_list_attachments",
+        "pdf_extract_attachment",
+        "pdf_add_attachment",
+        "pdf_remove_attachment",
+        "pdf_list_annotations",
+        "pdf_import_annotations",
+        "pdf_add_link",
+        "pdf_remove_link",
+    ):
+        assert expected in names
+
+    att_src = tmp_path / "sample.txt"
+    att_src.write_text("Hello attachment data", encoding="utf-8")
+
+    # Add attachment
+    att_added = tmp_path / "att_added.pdf"
+    res = execute_tool(
+        "pdf_add_attachment",
+        {
+            "pdf": str(src),
+            "out_pdf": str(att_added),
+            "name": "notes.txt",
+            "src_file": str(att_src),
+            "desc": "Notes attachment",
+        },
+    )
+    assert res["name"] == "notes.txt"
+
+    atts = execute_tool("pdf_list_attachments", {"pdf": str(att_added)})
+    assert atts["count"] == 1 and atts["attachments"][0]["name"] == "notes.txt"
+
+    ext_out = tmp_path / "extracted.txt"
+    execute_tool(
+        "pdf_extract_attachment",
+        {"pdf": str(att_added), "name": "notes.txt", "out_file": str(ext_out)},
+    )
+    assert ext_out.read_text(encoding="utf-8") == "Hello attachment data"
+
+    att_rem = tmp_path / "att_rem.pdf"
+    execute_tool(
+        "pdf_remove_attachment",
+        {"pdf": str(att_added), "out_pdf": str(att_rem), "name": "notes.txt"},
+    )
+    assert execute_tool("pdf_list_attachments", {"pdf": str(att_rem)})["count"] == 0
+
+    # Annotations & links
+    ann_json = tmp_path / "ann.json"
+    ann_json.write_text(
+        json.dumps([{"page": 1, "content": "Review needed", "rect": [10, 10, 50, 50], "author": "Priya"}]),
+        encoding="utf-8",
+    )
+    ann_added = tmp_path / "ann_added.pdf"
+    res = execute_tool(
+        "pdf_import_annotations",
+        {"pdf": str(src), "out_pdf": str(ann_added), "json_file": str(ann_json)},
+    )
+    assert res["imported"] == 1
+    annots = execute_tool("pdf_list_annotations", {"pdf": str(ann_added)})
+    assert annots["count"] == 1 and annots["annotations"][0]["content"] == "Review needed"
+
+    link_added = tmp_path / "link_added.pdf"
+    res = execute_tool(
+        "pdf_add_link",
+        {
+            "pdf": str(src),
+            "out_pdf": str(link_added),
+            "page_idx": 0,
+            "rect": [40, 40, 150, 60],
+            "uri": "https://example.com",
+        },
+    )
+    assert res["page"] == 1
+
+    link_rem = tmp_path / "link_rem.pdf"
+    execute_tool(
+        "pdf_remove_link",
+        {"pdf": str(link_added), "out_pdf": str(link_rem), "page_idx": 0, "link_idx": 0},
+    )
+    assert link_rem.exists()
+
+    # CLI subcommands
+    assert cli_main(["add-attachment", str(src), str(att_added), "notes.txt", str(att_src), "--desc", "CLI"]) == 0
+    assert cli_main(["list-attachments", str(att_added), "--json"]) == 0
+    assert "notes.txt" in capsys.readouterr().out
+
+    assert cli_main(["extract-attachment", str(att_added), "notes.txt", str(ext_out)]) == 0
+    assert cli_main(["remove-attachment", str(att_added), str(att_rem), "notes.txt"]) == 0
+
+    assert cli_main(["import-annotations", str(src), str(ann_json), str(ann_added)]) == 0
+    assert cli_main(["list-annotations", str(ann_added), "--json"]) == 0
+    assert "Review needed" in capsys.readouterr().out
+
+    assert cli_main(["add-link", str(src), str(link_added), "40", "40", "150", "60", "--page", "1", "--uri", "https://example.org"]) == 0
+    assert cli_main(["remove-link", str(link_added), str(link_rem), "0", "--page", "1"]) == 0

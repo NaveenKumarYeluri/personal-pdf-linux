@@ -1,11 +1,21 @@
 """Shared headless automation tool registry (zero Qt dependency) for CLI and local MCP."""
 
 from __future__ import annotations
+import pathlib
+import pathlib
 
 from dataclasses import dataclass
 from typing import Callable
 
 from app.core.document_ops import (
+    add_attachment,
+    add_link,
+    extract_attachment,
+    import_text_annotations_json,
+    list_attachments,
+    list_text_annotations,
+    remove_attachment,
+    remove_link,
     add_form_field,
     add_page_margins,
     audit_form_fields,
@@ -688,6 +698,89 @@ def _tool_missing_required(args: dict) -> dict:
     missing = find_missing_required_fields(_read_pdf(str(args["pdf"])))
     return {"count": len(missing), "missing": missing}
 
+
+def _tool_list_attachments(args: dict) -> dict:
+    atts = list_attachments(_read_pdf(str(args["pdf"])))
+    return {"count": len(atts), "attachments": atts}
+
+
+def _tool_extract_attachment(args: dict) -> dict:
+    name = str(args["name"])
+    raw = _read_pdf(str(args["pdf"]))
+    data = extract_attachment(raw, name)
+    out_path = args.get("out_file")
+    if out_path:
+        write_bytes_atomic(str(out_path), data)
+        return {"out_file": str(out_path), "name": name, "bytes": len(data)}
+    import base64
+    return {"name": name, "b64": base64.b64encode(data).decode("ascii"), "bytes": len(data)}
+
+
+def _tool_add_attachment(args: dict) -> dict:
+    name = str(args["name"])
+    desc = str(args.get("desc") or "")
+    data_bytes = args.get("data")
+    if isinstance(data_bytes, str):
+        data = data_bytes.encode("utf-8")
+    else:
+        src_file = args.get("src_file")
+        if not isinstance(src_file, str) or not src_file.strip():
+            raise ValueError("Provide either 'data' or 'src_file' for pdf_add_attachment.")
+        with open(src_file, "rb") as f:
+            data = f.read()
+    out = add_attachment(_read_pdf(str(args["pdf"])), name, data, desc=desc)
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "name": name, "bytes": len(out)}
+
+
+def _tool_remove_attachment(args: dict) -> dict:
+    name = str(args["name"])
+    out = remove_attachment(_read_pdf(str(args["pdf"])), name)
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "removed": name, "bytes": len(out)}
+
+
+def _tool_list_annotations(args: dict) -> dict:
+    annots = list_text_annotations(_read_pdf(str(args["pdf"])))
+    return {"count": len(annots), "annotations": annots}
+
+
+def _tool_import_annotations(args: dict) -> dict:
+    json_text = args.get("json_text")
+    if not isinstance(json_text, str) or not json_text.strip():
+        json_file = args.get("json_file")
+        if not isinstance(json_file, str) or not json_file.strip():
+            raise ValueError("Provide either 'json_text' or 'json_file' for pdf_import_annotations.")
+        json_text = pathlib.Path(json_file).read_text(encoding="utf-8")
+    out, imported = import_text_annotations_json(_read_pdf(str(args["pdf"])), json_text)
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "imported": imported, "bytes": len(out)}
+
+
+def _tool_add_link(args: dict) -> dict:
+    rect = args.get("rect")
+    if not isinstance(rect, (list, tuple)) or len(rect) != 4:
+        raise ValueError("Argument 'rect' must contain exactly 4 numbers.")
+    page_idx = _require_int_arg(args, "page_idx", 0)
+    uri = args.get("uri")
+    target_page_idx = args.get("target_page_idx")
+    out = add_link(
+        _read_pdf(str(args["pdf"])),
+        page_idx,
+        tuple(rect),
+        uri=str(uri) if uri else None,
+        target_page_idx=int(target_page_idx) if target_page_idx is not None else None,
+    )
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "page": page_idx + 1, "bytes": len(out)}
+
+
+def _tool_remove_link(args: dict) -> dict:
+    page_idx = _require_int_arg(args, "page_idx", 0)
+    link_idx = _require_int_arg(args, "link_idx", 0)
+    out = remove_link(_read_pdf(str(args["pdf"])), page_idx, link_idx)
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "page": page_idx + 1, "link_idx": link_idx, "bytes": len(out)}
 
 TOOL_REGISTRY: dict[str, ToolSpec] = {
     spec.name: spec
@@ -1540,6 +1633,110 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
                 "required": ["pdf"],
             },
             handler=_tool_missing_required,
+        ),
+        ToolSpec(
+            name="pdf_list_attachments",
+            description="List embedded file attachments stored in the PDF trailer.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_list_attachments,
+        ),
+        ToolSpec(
+            name="pdf_extract_attachment",
+            description="Extract an embedded file attachment by filename.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}, "name": {"type": "string"}, "out_file": {"type": "string"}},
+                "required": ["pdf", "name"],
+            },
+            handler=_tool_extract_attachment,
+        ),
+        ToolSpec(
+            name="pdf_add_attachment",
+            description="Embed a file attachment into the PDF document catalog.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "out_pdf": {"type": "string"},
+                    "name": {"type": "string"},
+                    "src_file": {"type": "string"},
+                    "data": {"type": "string"},
+                    "desc": {"type": "string"},
+                },
+                "required": ["pdf", "out_pdf", "name"],
+            },
+            handler=_tool_add_attachment,
+        ),
+        ToolSpec(
+            name="pdf_remove_attachment",
+            description="Remove an embedded file attachment by filename.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}, "out_pdf": {"type": "string"}, "name": {"type": "string"}},
+                "required": ["pdf", "out_pdf", "name"],
+            },
+            handler=_tool_remove_attachment,
+        ),
+        ToolSpec(
+            name="pdf_list_annotations",
+            description="List all text (sticky note) annotations across pages.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_list_annotations,
+        ),
+        ToolSpec(
+            name="pdf_import_annotations",
+            description="Import sticky note annotations from JSON records.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "out_pdf": {"type": "string"},
+                    "json_file": {"type": "string"},
+                    "json_text": {"type": "string"},
+                },
+                "required": ["pdf", "out_pdf"],
+            },
+            handler=_tool_import_annotations,
+        ),
+        ToolSpec(
+            name="pdf_add_link",
+            description="Add a URI or internal page link annotation to a page rect.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "out_pdf": {"type": "string"},
+                    "page_idx": {"type": "integer"},
+                    "rect": {"type": "array"},
+                    "uri": {"type": "string"},
+                    "target_page_idx": {"type": "integer"},
+                },
+                "required": ["pdf", "out_pdf", "rect"],
+            },
+            handler=_tool_add_link,
+        ),
+        ToolSpec(
+            name="pdf_remove_link",
+            description="Remove a link annotation by page index and link index.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "out_pdf": {"type": "string"},
+                    "page_idx": {"type": "integer"},
+                    "link_idx": {"type": "integer"},
+                },
+                "required": ["pdf", "out_pdf", "page_idx", "link_idx"],
+            },
+            handler=_tool_remove_link,
         ),
     )
 }

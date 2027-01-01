@@ -1,6 +1,7 @@
 """Headless CLI for Personal PDF Suite (python -m app.cli) — zero Qt dependency."""
 
 from __future__ import annotations
+import pathlib
 
 import argparse
 import json
@@ -54,7 +55,15 @@ from app.core.document_ops import (
     find_pages_matching,
     flatten_pdf_all,
     get_form_field_details,
+    add_attachment,
+    add_link,
+    extract_attachment,
     get_metadata,
+    import_text_annotations_json,
+    list_attachments,
+    list_text_annotations,
+    remove_attachment,
+    remove_link,
     get_page_boxes,
     get_page_dimensions_report,
     get_page_labels,
@@ -526,6 +535,50 @@ def build_parser() -> argparse.ArgumentParser:
     p_mrf = sub.add_parser("missing-required", help="List required form fields that are empty")
     p_mrf.add_argument("pdf")
     p_mrf.add_argument("--json", action="store_true")
+
+    p_lat = sub.add_parser("list-attachments", help="List embedded file attachments")
+    p_lat.add_argument("pdf")
+    p_lat.add_argument("--json", action="store_true")
+
+    p_eat = sub.add_parser("extract-attachment", help="Extract an embedded file attachment")
+    p_eat.add_argument("pdf")
+    p_eat.add_argument("name")
+    p_eat.add_argument("out_file")
+
+    p_aat = sub.add_parser("add-attachment", help="Embed a file attachment into PDF")
+    p_aat.add_argument("pdf")
+    p_aat.add_argument("out_pdf")
+    p_aat.add_argument("name")
+    p_aat.add_argument("src_file")
+    p_aat.add_argument("--desc", default="")
+
+    p_rat = sub.add_parser("remove-attachment", help="Remove an embedded file attachment")
+    p_rat.add_argument("pdf")
+    p_rat.add_argument("out_pdf")
+    p_rat.add_argument("name")
+
+    p_lan = sub.add_parser("list-annotations", help="List sticky note text annotations")
+    p_lan.add_argument("pdf")
+    p_lan.add_argument("--json", action="store_true")
+
+    p_ian = sub.add_parser("import-annotations", help="Import sticky note annotations from JSON file")
+    p_ian.add_argument("pdf")
+    p_ian.add_argument("json_file")
+    p_ian.add_argument("out_pdf")
+
+    p_aln = sub.add_parser("add-link", help="Add a URI or internal page link annotation")
+    p_aln.add_argument("pdf")
+    p_aln.add_argument("out_pdf")
+    p_aln.add_argument("rect", nargs=4, type=float)
+    p_aln.add_argument("--page", type=int, default=1)
+    p_aln.add_argument("--uri")
+    p_aln.add_argument("--target-page", type=int)
+
+    p_rln = sub.add_parser("remove-link", help="Remove a link annotation by page and index")
+    p_rln.add_argument("pdf")
+    p_rln.add_argument("out_pdf")
+    p_rln.add_argument("--page", type=int, default=1)
+    p_rln.add_argument("link_idx", type=int)
 
     return parser
 
@@ -1106,6 +1159,65 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "missing-required":
         missing = find_missing_required_fields(_read_bytes(args.pdf))
         print(json.dumps(missing, indent=2) if args.json else f"{len(missing)} missing field(s)")
+        return 0
+
+    if cmd == "list-attachments":
+        atts = list_attachments(_read_bytes(args.pdf))
+        print(json.dumps(atts, indent=2) if args.json else f"{len(atts)} attachment(s)")
+        return 0
+
+    if cmd == "extract-attachment":
+        data = extract_attachment(_read_bytes(args.pdf), args.name)
+        write_bytes_atomic(args.out_file, data)
+        print(f"Extracted attachment {args.name!r} ({len(data)} bytes)")
+        return 0
+
+    if cmd == "add-attachment":
+        with open(args.src_file, "rb") as f:
+            data = f.read()
+        out = add_attachment(_read_bytes(args.pdf), args.name, data, desc=args.desc)
+        write_bytes_atomic(args.out_pdf, out)
+        print(f"Added attachment {args.name!r}")
+        return 0
+
+    if cmd == "remove-attachment":
+        out = remove_attachment(_read_bytes(args.pdf), args.name)
+        write_bytes_atomic(args.out_pdf, out)
+        print(f"Removed attachment {args.name!r}")
+        return 0
+
+    if cmd == "list-annotations":
+        annots = list_text_annotations(_read_bytes(args.pdf))
+        print(json.dumps(annots, indent=2) if args.json else f"{len(annots)} annotation(s)")
+        return 0
+
+    if cmd == "import-annotations":
+        json_text = pathlib.Path(args.json_file).read_text(encoding="utf-8")
+        out, imported = import_text_annotations_json(_read_bytes(args.pdf), json_text)
+        write_bytes_atomic(args.out_pdf, out)
+        print(f"Imported {imported} annotation(s)")
+        return 0
+
+    if cmd == "add-link":
+        if args.page < 1:
+            raise ValueError("Page number must be 1 or greater.")
+        out = add_link(
+            _read_bytes(args.pdf),
+            args.page - 1,
+            tuple(args.rect),
+            uri=args.uri,
+            target_page_idx=args.target_page - 1 if args.target_page is not None else None,
+        )
+        write_bytes_atomic(args.out_pdf, out)
+        print("Added link annotation")
+        return 0
+
+    if cmd == "remove-link":
+        if args.page < 1:
+            raise ValueError("Page number must be 1 or greater.")
+        out = remove_link(_read_bytes(args.pdf), args.page - 1, args.link_idx)
+        write_bytes_atomic(args.out_pdf, out)
+        print("Removed link annotation")
         return 0
 
     return 1
