@@ -1311,6 +1311,20 @@ class PDFPageWidget(QWidget):
             lst = store.get(self.page_idx, [])
             if item in lst:
                 return kind, lst
+        # Fallback search across all pages in case page index shifted or mismatched
+        for kind, store in [
+            ("stamp", self.engine.stamps),
+            ("textbox", self.engine.text_boxes),
+            ("whiteout", self.engine.whiteouts),
+            ("redact", self.engine.redactions),
+            ("shape", self.engine.shapes),
+            ("ink", self.engine.ink_strokes),
+            ("markup", self.engine.markups),
+            ("note", self.engine.sticky_notes),
+        ]:
+            for pno, lst in store.items():
+                if item in lst:
+                    return kind, lst
         return None, None
 
     @staticmethod
