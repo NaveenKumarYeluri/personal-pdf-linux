@@ -3748,3 +3748,99 @@ def test_phase6_page_operations_automation_and_cli(tmp_path, capsys):
     assert cli_main(["set-page-labels", str(src), rules_json, str(lbl_cli)]) == 0
     assert cli_main(["page-labels", str(lbl_cli), "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == ["Q-i", "Q-ii", "Q-iii"]
+
+
+def test_phase6_form_operations_automation_and_cli(tmp_path, capsys):
+    import json
+    import pymupdf
+    from app.cli import main as cli_main
+    from app.core.automation import execute_tool, list_tools
+    from app.core.document_ops import update_form_field_properties
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    src = tmp_path / "forms.pdf"
+    src.write_bytes(create_sample_pdf_bytes())
+
+    names = {t["name"] for t in list_tools()}
+    for expected in (
+        "pdf_form_export",
+        "pdf_form_import",
+        "pdf_form_fields",
+        "pdf_add_form_field",
+        "pdf_reset_forms",
+        "pdf_missing_required",
+    ):
+        assert expected in names
+
+    added = tmp_path / "added.pdf"
+    res = execute_tool(
+        "pdf_add_form_field",
+        {
+            "pdf": str(src),
+            "out_pdf": str(added),
+            "page_idx": 0,
+            "field_type": "text",
+            "field_name": "Applicant",
+            "rect": [40, 40, 220, 65],
+            "value": "Aarav Sharma",
+        },
+    )
+    assert res["field_name"] == "Applicant"
+
+    fields = execute_tool("pdf_form_fields", {"pdf": str(added)})
+    assert fields["count"] == 1 and fields["fields"][0]["value"] == "Aarav Sharma"
+
+    exported = execute_tool("pdf_form_export", {"pdf": str(added), "format": "json"})
+    assert json.loads(exported["data"]) == {"Applicant": "Aarav Sharma"}
+
+    data_file = tmp_path / "form.json"
+    data_file.write_text(json.dumps({"Applicant": "Priya Nair"}), encoding="utf-8")
+    imported = tmp_path / "imported.pdf"
+    res = execute_tool(
+        "pdf_form_import", {"pdf": str(added), "out_pdf": str(imported), "data_file": str(data_file)}
+    )
+    assert res["updated"] == 1
+    assert execute_tool("pdf_form_fields", {"pdf": str(imported)})["fields"][0]["value"] == "Priya Nair"
+
+    # Missing-required detection and reset
+    req = tmp_path / "req.pdf"
+    req.write_bytes(update_form_field_properties(added.read_bytes(), 0, "Applicant", required=True))
+    assert execute_tool("pdf_missing_required", {"pdf": str(req)})["count"] == 0
+
+    reset = tmp_path / "reset.pdf"
+    res = execute_tool("pdf_reset_forms", {"pdf": str(imported), "out_pdf": str(reset)})
+    assert res["reset"] == 1
+    assert execute_tool("pdf_form_fields", {"pdf": str(reset)})["fields"][0]["value"] == ""
+
+    # CLI subcommands
+    assert cli_main(["form-fields", str(added), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["name"] == "Applicant"
+
+    fdf_out = tmp_path / "form.fdf"
+    assert cli_main(["form-export", str(added), "--fmt", "fdf", str(fdf_out)]) == 0
+    assert "/T (Applicant)" in fdf_out.read_text(encoding="utf-8", errors="replace")
+
+    cli_import = tmp_path / "cli_import.pdf"
+    assert cli_main(["form-import", str(added), str(data_file), str(cli_import)]) == 0
+    assert "Updated 1 field(s)" in capsys.readouterr().out
+
+    cli_add = tmp_path / "cli_add.pdf"
+    assert (
+        cli_main(
+            ["add-form-field", str(src), str(cli_add), "checkbox", "Consent", "40", "40", "60", "60", "--page", "1"]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    d = pymupdf.open(cli_add)
+    try:
+        assert len(list(d[0].widgets() or [])) == 1
+    finally:
+        d.close()
+
+    cli_reset = tmp_path / "cli_reset.pdf"
+    assert cli_main(["reset-forms", str(cli_import), str(cli_reset)]) == 0
+    assert "Reset 1 field(s)" in capsys.readouterr().out
+
+    assert cli_main(["missing-required", str(cli_import), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == []

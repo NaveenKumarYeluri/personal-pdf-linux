@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from app.core.document_ops import (
+    add_form_field,
     add_page_margins,
     audit_form_fields,
     audit_image_dpis,
@@ -26,6 +27,7 @@ from app.core.document_ops import (
     diff_pdf_text,
     duplicate_pdf_pages,
     export_annotations_summary,
+    export_form_data,
     export_form_summary_csv,
     export_full_audit_report,
     export_images_zip,
@@ -40,14 +42,17 @@ from app.core.document_ops import (
     export_toc_markdown,
     extract_clean_text,
     extract_pdf_pages,
+    find_missing_required_fields,
     find_pages_matching,
     flatten_pdf_all,
+    get_form_field_details,
     get_metadata,
     get_page_boxes,
     get_page_dimensions_report,
     get_page_label_rules,
     get_page_labels,
     images_to_pdf,
+    import_form_data,
     inspect_digital_signatures,
     inspect_security,
     insert_blank_pages,
@@ -60,6 +65,7 @@ from app.core.document_ops import (
     optimize_pdf,
     parse_page_ranges,
     remove_blank_pages,
+    reset_form_fields,
     reverse_pdf_pages,
     rotate_pages_by_range,
     run_pdf_preflight,
@@ -601,6 +607,86 @@ def _tool_set_page_labels(args: dict) -> dict:
     out = set_page_labels(_read_pdf(str(args["pdf"])), rules)
     write_bytes_atomic(str(args["out_pdf"]), out)
     return {"out_pdf": str(args["out_pdf"]), "rules": len(rules) if isinstance(rules, list) else 0, "bytes": len(out)}
+
+
+
+def _form_fmt(args: dict, default: str = "json") -> str:
+    raw_fmt = args.get("format")
+    if raw_fmt is None:
+        return default
+    if not isinstance(raw_fmt, str) or not raw_fmt.strip():
+        raise ValueError("Argument 'format' must be a non-empty string.")
+    fmt = raw_fmt.strip().lower()
+    if fmt not in ("json", "fdf", "xfdf"):
+        raise ValueError(f"Unsupported form data format: {fmt!r}. Use 'json', 'fdf', or 'xfdf'.")
+    return fmt
+
+
+def _tool_form_export(args: dict) -> dict:
+    fmt = _form_fmt(args)
+    data = export_form_data(_read_pdf(str(args["pdf"])), fmt=fmt)
+    out_path = args.get("out_file")
+    if out_path:
+        write_bytes_atomic(str(out_path), data)
+        return {"out_file": str(out_path), "format": fmt, "bytes": len(data)}
+    return {"format": fmt, "data": data.decode("utf-8", errors="replace")}
+
+
+def _tool_form_import(args: dict) -> dict:
+    fmt = _form_fmt(args)
+    raw_data = args.get("data")
+    if isinstance(raw_data, str):
+        data = raw_data.encode("utf-8")
+    else:
+        data_file = args.get("data_file")
+        if not isinstance(data_file, str) or not data_file.strip():
+            raise ValueError("Provide either 'data' or 'data_file' for pdf_form_import.")
+        data = _read_pdf(data_file)
+    out, updated = import_form_data(_read_pdf(str(args["pdf"])), data, fmt=fmt)
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "format": fmt, "updated": updated, "bytes": len(out)}
+
+
+def _tool_form_fields(args: dict) -> dict:
+    fields = get_form_field_details(_read_pdf(str(args["pdf"])))
+    return {"count": len(fields), "fields": fields}
+
+
+def _tool_add_form_field(args: dict) -> dict:
+    rect = args.get("rect")
+    if not isinstance(rect, (list, tuple)) or len(rect) != 4:
+        raise ValueError("Argument 'rect' must contain exactly 4 numbers.")
+    page_idx = _require_int_arg(args, "page_idx", 0)
+    choices = args.get("choices")
+    if choices is not None and not isinstance(choices, list):
+        raise ValueError("Argument 'choices' must be an array of strings.")
+    out = add_form_field(
+        _read_pdf(str(args["pdf"])),
+        page_idx,
+        str(args["field_type"]),
+        str(args["field_name"]),
+        tuple(rect),
+        value=str(args.get("value") or ""),
+        choices=[str(c) for c in choices] if choices else None,
+    )
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {
+        "out_pdf": str(args["out_pdf"]),
+        "field_name": str(args["field_name"]),
+        "field_type": str(args["field_type"]),
+        "bytes": len(out),
+    }
+
+
+def _tool_reset_forms(args: dict) -> dict:
+    out, reset_count = reset_form_fields(_read_pdf(str(args["pdf"])))
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "reset": reset_count, "bytes": len(out)}
+
+
+def _tool_missing_required(args: dict) -> dict:
+    missing = find_missing_required_fields(_read_pdf(str(args["pdf"])))
+    return {"count": len(missing), "missing": missing}
 
 
 TOOL_REGISTRY: dict[str, ToolSpec] = {
@@ -1375,6 +1461,85 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
                 "required": ["pdf", "out_pdf", "rules"],
             },
             handler=_tool_set_page_labels,
+        ),
+        ToolSpec(
+            name="pdf_form_export",
+            description="Export interactive form field values as JSON, FDF, or XFDF.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "format": {"type": "string"},
+                    "out_file": {"type": "string"},
+                },
+                "required": ["pdf"],
+            },
+            handler=_tool_form_export,
+        ),
+        ToolSpec(
+            name="pdf_form_import",
+            description="Import JSON, FDF, or XFDF field values into matching PDF widgets.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "out_pdf": {"type": "string"},
+                    "data_file": {"type": "string"},
+                    "data": {"type": "string"},
+                    "format": {"type": "string"},
+                },
+                "required": ["pdf", "out_pdf"],
+            },
+            handler=_tool_form_import,
+        ),
+        ToolSpec(
+            name="pdf_form_fields",
+            description="List interactive PDF form fields with type, value, flags, and choices.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_form_fields,
+        ),
+        ToolSpec(
+            name="pdf_add_form_field",
+            description="Add an interactive form widget (text/checkbox/radio/dropdown/listbox/button/signature).",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "out_pdf": {"type": "string"},
+                    "page_idx": {"type": "integer"},
+                    "field_type": {"type": "string"},
+                    "field_name": {"type": "string"},
+                    "rect": {"type": "array"},
+                    "value": {"type": "string"},
+                    "choices": {"type": "array"},
+                },
+                "required": ["pdf", "out_pdf", "field_type", "field_name", "rect"],
+            },
+            handler=_tool_add_form_field,
+        ),
+        ToolSpec(
+            name="pdf_reset_forms",
+            description="Reset interactive PDF form fields to their default values.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}, "out_pdf": {"type": "string"}},
+                "required": ["pdf", "out_pdf"],
+            },
+            handler=_tool_reset_forms,
+        ),
+        ToolSpec(
+            name="pdf_missing_required",
+            description="List required form fields whose current value is empty/unchecked.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_missing_required,
         ),
     )
 }

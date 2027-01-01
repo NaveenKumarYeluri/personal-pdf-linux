@@ -10,6 +10,7 @@ import sys
 from app.core.document_ops import (
     PAGE_SIZE_PRESETS,
     PageOp,
+    add_form_field,
     add_page_margins,
     apply_bates_numbering,
     apply_watermark,
@@ -33,6 +34,7 @@ from app.core.document_ops import (
     duplicate_pdf_pages,
     diff_pdf_text,
     export_annotations_summary,
+    export_form_data,
     export_form_summary_csv,
     export_full_audit_report,
     export_images_zip,
@@ -48,14 +50,17 @@ from app.core.document_ops import (
     export_toc_markdown,
     extract_clean_text,
     extract_pdf_pages,
+    find_missing_required_fields,
     find_pages_matching,
     flatten_pdf_all,
+    get_form_field_details,
     get_metadata,
     get_page_boxes,
     get_page_dimensions_report,
     get_page_labels,
     get_page_label_rules,
     images_to_pdf,
+    import_form_data,
     impose_pages,
     inspect_digital_signatures,
     inspect_security,
@@ -71,6 +76,7 @@ from app.core.document_ops import (
     parse_page_ranges,
     organize_pages,
     remove_blank_pages,
+    reset_form_fields,
     resize_pages,
     reverse_pdf_pages,
     rotate_pages_by_range,
@@ -487,6 +493,39 @@ def build_parser() -> argparse.ArgumentParser:
     p_splb.add_argument("pdf")
     p_splb.add_argument("rules_json")
     p_splb.add_argument("out_pdf")
+
+    p_fex = sub.add_parser("form-export", help="Export form field values as JSON, FDF, or XFDF")
+    p_fex.add_argument("pdf")
+    p_fex.add_argument("--fmt", choices=["json", "fdf", "xfdf"], default="json")
+    p_fex.add_argument("out_file", nargs="?")
+
+    p_fim = sub.add_parser("form-import", help="Import form field values from JSON, FDF, or XFDF file")
+    p_fim.add_argument("pdf")
+    p_fim.add_argument("data_file")
+    p_fim.add_argument("out_pdf")
+    p_fim.add_argument("--fmt", choices=["json", "fdf", "xfdf"], default="json")
+
+    p_ffl = sub.add_parser("form-fields", help="List interactive PDF form fields")
+    p_ffl.add_argument("pdf")
+    p_ffl.add_argument("--json", action="store_true")
+
+    p_aff = sub.add_parser("add-form-field", help="Add an interactive form widget")
+    p_aff.add_argument("pdf")
+    p_aff.add_argument("out_pdf")
+    p_aff.add_argument("field_type", choices=["text", "checkbox", "radio", "dropdown", "listbox", "button", "signature"])
+    p_aff.add_argument("field_name")
+    p_aff.add_argument("rect", nargs=4, type=float)
+    p_aff.add_argument("--page", type=int, default=1)
+    p_aff.add_argument("--value", default="")
+    p_aff.add_argument("--choices", nargs="*")
+
+    p_rfm = sub.add_parser("reset-forms", help="Reset form fields to their default values")
+    p_rfm.add_argument("pdf")
+    p_rfm.add_argument("out_pdf")
+
+    p_mrf = sub.add_parser("missing-required", help="List required form fields that are empty")
+    p_mrf.add_argument("pdf")
+    p_mrf.add_argument("--json", action="store_true")
 
     return parser
 
@@ -1022,6 +1061,51 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "set-page-labels":
         rules = json.loads(args.rules_json)
         write_bytes_atomic(args.out_pdf, set_page_labels(_read_bytes(args.pdf), rules))
+        return 0
+
+    if cmd == "form-export":
+        data = export_form_data(_read_bytes(args.pdf), fmt=args.fmt)
+        if args.out_file:
+            write_bytes_atomic(args.out_file, data)
+        else:
+            sys.stdout.write(data.decode("utf-8", errors="replace"))
+        return 0
+
+    if cmd == "form-import":
+        out, updated = import_form_data(_read_bytes(args.pdf), _read_bytes(args.data_file), fmt=args.fmt)
+        write_bytes_atomic(args.out_pdf, out)
+        print(f"Updated {updated} field(s)")
+        return 0
+
+    if cmd == "form-fields":
+        fields = get_form_field_details(_read_bytes(args.pdf))
+        print(json.dumps(fields, indent=2) if args.json else f"{len(fields)} field(s)")
+        return 0
+
+    if cmd == "add-form-field":
+        if args.page < 1:
+            raise ValueError("Page number must be 1 or greater.")
+        out = add_form_field(
+            _read_bytes(args.pdf),
+            args.page - 1,
+            args.field_type,
+            args.field_name,
+            tuple(args.rect),
+            value=args.value,
+            choices=args.choices if args.choices else None,
+        )
+        write_bytes_atomic(args.out_pdf, out)
+        return 0
+
+    if cmd == "reset-forms":
+        out, reset_count = reset_form_fields(_read_bytes(args.pdf))
+        write_bytes_atomic(args.out_pdf, out)
+        print(f"Reset {reset_count} field(s)")
+        return 0
+
+    if cmd == "missing-required":
+        missing = find_missing_required_fields(_read_bytes(args.pdf))
+        print(json.dumps(missing, indent=2) if args.json else f"{len(missing)} missing field(s)")
         return 0
 
     return 1
