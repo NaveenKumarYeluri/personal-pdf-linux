@@ -2956,3 +2956,37 @@ def test_update_metadata_guards_non_dict_meta():
     raw = create_sample_pdf_bytes()
     for bad in (None, "invalid", 123, ["title"]):
         assert update_metadata(raw, bad) is raw  # type: ignore[arg-type]
+
+
+def test_bates_normalize_escape_and_m16_guards():
+    import json
+    from app.core.document_ops import (
+        _pdf_ascii_string_literal,
+        extract_embedded_images,
+        import_metadata_json,
+        list_embedded_images,
+        normalize_bates_config,
+        rotate_pages_by_range,
+        get_metadata,
+    )
+    from app.core.pdf_engine import create_sample_pdf_bytes
+
+    cfg = normalize_bates_config({"fmt": 123, "position": "center-middle", "prefix": 99, "color_hex": None})
+    assert cfg is not None
+    assert cfg["fmt"] == "Page {page} of {total}"
+    assert cfg["position"] == "bottom-center"
+    assert cfg["prefix"] == ""
+    assert cfg["color_hex"] == "#333333"
+    assert _pdf_ascii_string_literal("a\rb\nc") == "(a\\rb\\nc)"
+
+    raw = create_sample_pdf_bytes()
+    assert rotate_pages_by_range(raw, "1", 360) == raw
+    upd = import_metadata_json(raw, json.dumps({"title": "Scalar", "author": {"nested": 1}}))
+    assert get_metadata(upd)["title"] == "Scalar"
+    # Non-scalar metadata values are ignored; Linux sample keeps its fixture author.
+    assert get_metadata(upd)["author"] == get_metadata(raw)["author"]
+
+    with pytest.raises(ValueError, match="non-empty bytes"):
+        list_embedded_images(b"")
+    with pytest.raises(ValueError, match="non-empty bytes"):
+        extract_embedded_images(None)  # type: ignore[arg-type]
