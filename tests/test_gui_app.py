@@ -8760,3 +8760,12 @@ def test_main_window_normalize_outline_and_export_pages_jsonl(qtbot, tmp_path, m
     win.export_pages_jsonl_action()
     rows = [json.loads(ln) for ln in jsonl_out.read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert len(rows) == 1 and "Indexable page text" in rows[0]["text"]
+
+
+def test_bates_dialog_ignores_non_dict_config(qtbot):
+    from app.ui.dialogs import BatesDialog
+
+    dlg = BatesDialog(config="invalid", total_pages=3)  # type: ignore[arg-type]
+    qtbot.addWidget(dlg)
+    assert dlg.btn_remove is None
+    assert dlg.get_config()["start_number"] == 1
