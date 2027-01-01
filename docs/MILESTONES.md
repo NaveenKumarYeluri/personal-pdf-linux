@@ -477,3 +477,9 @@ Synced from `personal-pdf-windows` @ `4242d8f`. All features and guards below ar
 - `ccd10c8` (`a1dd073` `BUG-158..162`) — `document_ops.py` (non-empty bytes validation and immutable `bytes` no-op returns in `strip_pdf_links`/`strip_pdf_annotations`/`strip_pdf_outline`/`import_text_annotations_json`/`add_page_margins`)
 - `4289087` (`a4c1705` `BUG-130, BUG-131`) — `document_ops.py` (`get_page_dimensions_report`/`strip_pdf_links` non-empty bytes validation)
 - `82ccfe5`, `d2c0920`, `44f2a36`, `637d5b1` (`89876c9` `BUG-140..142`) — `document_ops.py` (non-empty bytes checks and outline hierarchy jump counting)
+
+## Phase 6: Headless CLI & Automation Completeness (`LNX-023`..`LNX-025`)
+- [x] **LNX-023** Headless CLI subcommands + automation tools for page-level operations (`extract-pages`, `duplicate-pages`, `insert-blank`, `page-boxes`, `set-page-box`, `page-labels`, `set-page-labels`) — `8d9e114`
+- [x] **LNX-024** Headless CLI subcommands + automation tools for form data & authoring (`form-export`, `form-import`, `form-fields`, `add-form-field`, `reset-forms`, `missing-required`) — `ba27014`
+- [x] **LNX-025** Headless CLI subcommands + automation tools for attachments, annotations, and link management (`list-attachments`, `extract-attachment`, `add-attachment`, `remove-attachment`, `list-annotations`, `import-annotations`, `add-link`, `remove-link`) — `6d04f72`
+- BUG-050 fixed (`53d3a48`): `BatesDialog.__init__` ignores non-dict config safely.
