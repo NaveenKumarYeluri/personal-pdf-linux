@@ -58,6 +58,10 @@ class TestTheme:
             "QCheckBox",
             "QTextEdit",
             "QFrame#FloatingFormatBar",
+            "QScrollBar:vertical",
+            "QScrollBar:horizontal",
+            "QScrollBar::handle:vertical",
+            "QScrollBar::handle:horizontal",
         ):
             assert selector in css, f"missing selector: {selector}"
 
@@ -80,8 +84,23 @@ class TestTheme:
             "QCheckBox",
             "QTextEdit",
             "QFrame#FloatingFormatBar",
+            "QScrollBar:vertical",
+            "QScrollBar:horizontal",
+            "QScrollBar::handle:vertical",
+            "QScrollBar::handle:horizontal",
         ):
             assert selector in css, f"missing selector in dark mode: {selector}"
+
+    def test_scrollbar_handle_colors_differ_between_light_and_dark(self):
+        light_css = build_stylesheet(dark=False)
+        dark_css = build_stylesheet(dark=True)
+        assert light_css.count("QScrollBar::handle:vertical") == dark_css.count("QScrollBar::handle:vertical")
+        assert "#c1c7d4" in light_css and "#4b5162" in dark_css
+        # No up/down arrow buttons on the modern slim scrollbars
+        for css in (light_css, dark_css):
+            assert "QScrollBar::add-line:vertical" in css
+            assert "QScrollBar::sub-line:vertical" in css
+            assert "height: 0px" in css
 
     def test_disabled_rules_present_light_and_dark(self):
         for dark in (False, True):

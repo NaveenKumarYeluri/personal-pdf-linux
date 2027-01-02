@@ -60,6 +60,9 @@ def build_stylesheet(
         tab_active = "#32343d"
         danger_bg = "#3b181c"
         danger_hover = "#521f25"
+        scroll_handle = "#4b5162"
+        scroll_handle_hover = "#64708a"
+        scroll_track = "#25262c"
     else:
         bg_app = "#f4f5f7"
         bg_bar = "#ffffff"
@@ -76,6 +79,9 @@ def build_stylesheet(
         tab_active = "#f1f5f9"
         danger_bg = "#fef2f2"
         danger_hover = "#fee2e2"
+        scroll_handle = "#c1c7d4"
+        scroll_handle_hover = "#94a3b8"
+        scroll_track = "#f1f5f9"
 
     return f"""
     QMainWindow, QDialog {{
@@ -235,6 +241,53 @@ def build_stylesheet(
     QScrollArea#ViewerScroll {{
         background-color: {bg_canvas};
         border: none;
+    }}
+    QScrollBar:vertical {{
+        background: transparent;
+        width: 10px;
+        margin: 2px 2px 2px 0px;
+        border: none;
+    }}
+    QScrollBar::handle:vertical {{
+        background: {scroll_handle};
+        min-height: 28px;
+        border-radius: 4px;
+    }}
+    QScrollBar::handle:vertical:hover {{
+        background: {scroll_handle_hover};
+    }}
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+        height: 0px;
+        background: none;
+        border: none;
+    }}
+    QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+        background: none;
+    }}
+    QScrollBar:horizontal {{
+        background: transparent;
+        height: 10px;
+        margin: 0px 2px 2px 2px;
+        border: none;
+    }}
+    QScrollBar::handle:horizontal {{
+        background: {scroll_handle};
+        min-width: 28px;
+        border-radius: 4px;
+    }}
+    QScrollBar::handle:horizontal:hover {{
+        background: {scroll_handle_hover};
+    }}
+    QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
+        width: 0px;
+        background: none;
+        border: none;
+    }}
+    QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{
+        background: none;
+    }}
+    QScrollBar::corner {{
+        background: {scroll_track};
     }}
     QPushButton {{
         background-color: transparent;
