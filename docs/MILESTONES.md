@@ -491,3 +491,13 @@ Synced from `personal-pdf-windows` @ `4242d8f`. All features and guards below ar
 - `a548bfb` (`BUG-165`) — `app/ui/icons.py`: removed six duplicate `_SVGS` registry entries (`chevron_left`, `chevron_right`, `up`, `down`, `page_up`, `page_down`) left behind by FEAT-042, so the icon dict has no shadowed keys.
 - `cb56626` (`FEAT-043`) — `app/ui/dialogs.py`, `app/ui/ribbon.py`: replaced Unicode arrow/close glyphs in `OrganizerDialog`, `MergeDialog`, `OutlineEditorDialog`, `PdfPrintDialog` and the `SelectionPropertiesBar` close button with theme-aware vector icons (`make_icon`), plus dark/light icon refresh for the selection bar. Regression test `test_dialog_and_selection_buttons_use_vector_icons_not_glyphs` in `tests/test_gui_app.py`.
 - `d20614b` (`FEAT-044`) — `app/ui/theme.py`: added modern slim rounded `QScrollBar` styling (vertical & horizontal, hover handle states, no arrow buttons, theme-matched track/corner colors) in both light and dark modes, replacing Qt's default platform scrollbars. Tests in `tests/test_ui_theme_icons.py` assert the selectors and light/dark handle colors.
+
+## M19–M22 Upstream Ports (`MS-131`..`MS-170`, synced from `909e677`)
+- [x] **MS-131**..**MS-137** Core document engine features (`export_links_html`, `find_duplicate_pages`, `extract_page_text`, `count_matches_per_page`, `remove_duplicate_pages`, `export_summary_markdown`, `apply_branding_bundle`) with strict safety guards (`BUG-163`..`172`).
+- [x] **MS-138**..**MS-140** UI actions & CLI/automation tools for M19.
+- [x] **MS-141**..**MS-147** M20 core features (`split_pdf_odd_even`, `crop_pages_by_percent`, `export_toc_csv`, `get_pdf_info_pairs`, `audit_page_sizes_bytes`, `export_text_blocks_json`, `audit_page_labels`) with strict guards (`BUG-173`..`182`).
+- [x] **MS-148**..**MS-150** UI actions & CLI/automation tools for M20.
+- [x] **MS-151**..**MS-157** M21 core features (`create_template_pdf`, `search_text_snippets`, `export_pages_as_images_zip`, `get_page_word_counts`, `export_metadata_markdown`, `find_scanned_or_blank_pages`, `reorder_pages_by_list`) with guards (`BUG-183`..`192`).
+- [x] **MS-158**..**MS-160** UI actions & CLI/automation tools for M21.
+- [x] **MS-161**..**MS-167** M22 core features (`reverse_outline_order`, `shift_outline_pages`, `export_form_fields_json`, `lock_form_fields`, `extract_head_tail_pages`, `audit_text_density`, `strip_pdf_javascript`) with strict guards (`BUG-193`..`202`).
+- [x] **MS-168**..**MS-170** UI actions & CLI/automation tools for M22.
