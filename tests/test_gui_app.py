@@ -8769,3 +8769,46 @@ def test_bates_dialog_ignores_non_dict_config(qtbot):
     qtbot.addWidget(dlg)
     assert dlg.btn_remove is None
     assert dlg.get_config()["start_number"] == 1
+
+
+def test_sidebar_thumbnails_refresh_after_organizer_page_reorder(qtbot, monkeypatch):
+    import pymupdf as _pymupdf
+    from app.ui.dialogs import OrganizerDialog
+
+    colors = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0), (1, 0, 1), (0, 1, 1)]
+    doc = _pymupdf.open()
+    for r, g, b in colors:
+        page = doc.new_page()
+        page.draw_rect(page.rect, color=(r, g, b), fill=(r, g, b))
+    raw = doc.tobytes()
+    doc.close()
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.show()
+    win.open_pdf_bytes(raw, "colors.pdf")
+    win.sidebar.show()
+    win.sidebar.tabs.setCurrentIndex(0)
+    QApplication.processEvents()
+    win.go_to_page(4)
+    QApplication.processEvents()
+
+    def _reorder(dlg_self):
+        dlg_self.grid.item(4).setSelected(True)
+        for _ in range(4):
+            dlg_self._move(-1)
+        return OrganizerDialog.Accepted
+
+    monkeypatch.setattr(OrganizerDialog, "exec", _reorder)
+    win._on_tool_action("open_organizer", {})
+    QApplication.processEvents()
+
+    expected = [(255, 0, 255), (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0), (0, 255, 255)]
+    sb = win.sidebar
+    assert sb.thumb_list.count() == 6
+    for idx, exp in enumerate(expected):
+        img = sb.thumb_list.item(idx).icon().pixmap(40, 60).toImage()
+        assert img.width() > 20 and img.height() > 30
+        # Sample near the top-left page area; placeholder icons are plain white.
+        c = img.pixelColor(20, 30)
+        assert (c.red(), c.green(), c.blue()) == exp, f"thumbnail {idx} not refreshed after reorder"

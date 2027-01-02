@@ -44,6 +44,7 @@ class SidebarPanel(QFrame):
         self._rotation = 0
         self._last_bookmarks_before: list[tuple[str, int]] | None = None
         self._thumbs_dirty = False
+        self._thumbs_rebuilding = False
         self._rendered_thumbs: set[int] = set()
         self._placeholder_icon = self._make_placeholder_icon()
         self._thumb_timer = QTimer(self)
@@ -317,7 +318,11 @@ class SidebarPanel(QFrame):
     def refresh_thumbnails(self, force: bool = False) -> None:
         self._thumb_timer.stop()
         if self._engine is None or self._engine.needs_password:
-            self.thumb_list.clear()
+            self._thumbs_rebuilding = True
+            try:
+                self.thumb_list.clear()
+            finally:
+                self._thumbs_rebuilding = False
             self._rendered_thumbs.clear()
             self._thumbs_dirty = False
             self.tabs.setTabText(0, "Pages")
@@ -329,19 +334,25 @@ class SidebarPanel(QFrame):
             return
         self._thumbs_dirty = False
         self._rendered_thumbs.clear()
-        self.thumb_list.clear()
-        labels = self._engine.get_page_labels()
-        for pno in range(self._engine.page_count):
-            lbl = labels[pno] if pno < len(labels) else ""
-            has_custom_lbl = bool(lbl and lbl != str(pno + 1))
-            text = f"{lbl} ({pno + 1})" if has_custom_lbl else f"Page {pno + 1}"
-            item = QListWidgetItem(self._placeholder_icon, text)
-            item.setData(Qt.UserRole, pno)
-            item.setTextAlignment(Qt.AlignHCenter)
-            pw, ph = self._engine.get_page_size(pno)
-            prefix = f"Page {lbl} (#{pno + 1})" if has_custom_lbl else f"Page {pno + 1}"
-            item.setToolTip(f"{prefix} — {int(round(pw))} × {int(round(ph))} pt")
-            self.thumb_list.addItem(item)
+        self._thumbs_rebuilding = True
+        try:
+            self.thumb_list.clear()
+            labels = self._engine.get_page_labels()
+            for pno in range(self._engine.page_count):
+                lbl = labels[pno] if pno < len(labels) else ""
+                has_custom_lbl = bool(lbl and lbl != str(pno + 1))
+                text = f"{lbl} ({pno + 1})" if has_custom_lbl else f"Page {pno + 1}"
+                item = QListWidgetItem(self._placeholder_icon, text)
+                item.setData(Qt.UserRole, pno)
+                item.setTextAlignment(Qt.AlignHCenter)
+                pw, ph = self._engine.get_page_size(pno)
+                prefix = f"Page {lbl} (#{pno + 1})" if has_custom_lbl else f"Page {pno + 1}"
+                item.setToolTip(f"{prefix} — {int(round(pw))} × {int(round(ph))} pt")
+                self.thumb_list.addItem(item)
+        finally:
+            self._thumbs_rebuilding = False
+        # Clear any stale rendered marks emitted re-entrantly while the list was rebuilt
+        self._rendered_thumbs.clear()
         self.set_current_page(self._current_page)
         self._render_visible_thumbnails()
         if len(self._rendered_thumbs) < self._engine.page_count:
@@ -360,6 +371,8 @@ class SidebarPanel(QFrame):
         self._rendered_thumbs.add(pno)
 
     def _render_visible_thumbnails(self) -> None:
+        if self._thumbs_rebuilding:
+            return
         if self._engine is None or not self.isVisible() or self.tabs.currentIndex() != 0:
             return
         count = self.thumb_list.count()
@@ -376,7 +389,7 @@ class SidebarPanel(QFrame):
             self._render_thumb_for_page(pno)
 
     def _render_next_thumb_batch(self) -> None:
-        if self._engine is None or self._engine.needs_password or self._thumbs_dirty:
+        if self._thumbs_rebuilding or self._engine is None or self._engine.needs_password or self._thumbs_dirty:
             self._thumb_timer.stop()
             return
         if not self.isVisible() or self.tabs.currentIndex() != 0:
