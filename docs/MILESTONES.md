@@ -483,3 +483,8 @@ Synced from `personal-pdf-windows` @ `4242d8f`. All features and guards below ar
 - [x] **LNX-024** Headless CLI subcommands + automation tools for form data & authoring (`form-export`, `form-import`, `form-fields`, `add-form-field`, `reset-forms`, `missing-required`) — `ba27014`
 - [x] **LNX-025** Headless CLI subcommands + automation tools for attachments, annotations, and link management (`list-attachments`, `extract-attachment`, `add-attachment`, `remove-attachment`, `list-annotations`, `import-annotations`, `add-link`, `remove-link`) — `6d04f72`
 - BUG-050 fixed (`53d3a48`): `BatesDialog.__init__` ignores non-dict config safely.
+
+## Linux-Originated Fixes (UI Usability & Bug Reports)
+- `e6939e9` (`BUG-163`) — `app/ui/page_widget.py`: `_store_for_overlay_item` falls back to searching all pages so erased annotations on multi-page documents stay consistent with the Notes/Annotations sidebar.
+- `3df98ef` (`FEAT-042`) — `app/ui/icons.py`: added modern vector SVG icons (`arrow_left`, `arrow_right`, `arrow_up`, `arrow_down`, `scroll_bar`, `close`).
+- `a8e5a12` (`BUG-164`) — `app/ui/sidebar.py`: prevent re-entrant `_render_visible_thumbnails` calls during `refresh_thumbnails()` list rebuild (Qt scrollbar `valueChanged` fired while clearing the list), fixing missing thumbnails for pages reordered via Organizer / page move. Regression test in `tests/test_gui_app.py` (`test_sidebar_thumbnails_refresh_after_organizer_page_reorder`).
