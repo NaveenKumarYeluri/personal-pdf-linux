@@ -20,8 +20,11 @@ from app.core.document_ops import (
     add_page_margins,
     audit_form_fields,
     audit_image_dpis,
+    audit_page_labels,
+    audit_page_sizes_bytes,
     audit_pdf_fonts,
     audit_pdf_outline,
+    audit_text_density,
     auto_generate_toc,
     build_contact_sheet_pdf,
     burst_pdf_pages,
@@ -31,6 +34,9 @@ from app.core.document_ops import (
     compute_keyword_counts,
     compute_pdf_fingerprint,
     convert_pdf_grayscale,
+    count_matches_per_page,
+    create_template_pdf,
+    crop_pages_by_percent,
     delete_pages_by_range,
     detect_blank_pages,
     detect_image_only_pages,
@@ -39,19 +45,29 @@ from app.core.document_ops import (
     export_annotations_summary,
     export_form_data,
     export_form_summary_csv,
+    export_form_fields_json,
     export_full_audit_report,
     export_images_zip,
+    export_links_html,
     export_links_report,
     export_metadata_json,
+    export_metadata_markdown,
     export_page_range_text,
     export_page_tables_csv,
+    export_pages_as_images_zip,
     export_pages_jsonl,
+    export_summary_markdown,
+    export_text_blocks_json,
     export_text_markdown,
+    export_toc_csv,
     export_toc_html,
     export_toc_json,
     export_toc_markdown,
     extract_clean_text,
+    extract_head_tail_pages,
+    extract_page_text,
     extract_pdf_pages,
+    find_duplicate_pages,
     find_missing_required_fields,
     find_pages_matching,
     flatten_pdf_all,
@@ -60,6 +76,8 @@ from app.core.document_ops import (
     get_page_boxes,
     get_page_dimensions_report,
     get_page_label_rules,
+    get_page_labels,
+    get_page_word_counts,
     get_page_labels,
     images_to_pdf,
     import_form_data,
@@ -70,22 +88,29 @@ from app.core.document_ops import (
     list_attachments,
     list_embedded_images,
     list_links,
+    lock_form_fields,
     normalize_outline_hierarchy,
     normalize_page_sizes,
     optimize_pdf,
     parse_page_ranges,
     remove_blank_pages,
+    remove_duplicate_pages,
+    reorder_pages_by_list,
     reset_form_fields,
     reverse_pdf_pages,
     rotate_pages_by_range,
     run_pdf_preflight,
     sanitize_pdf,
     search_and_redact_pdf,
+    search_text_snippets,
+    shift_outline_pages,
     set_page_box,
     set_page_labels,
     split_pdf_into_n_parts,
+    split_pdf_odd_even,
     stamp_pages_text,
     strip_pdf_annotations,
+    strip_pdf_javascript,
     strip_pdf_links,
     strip_pdf_metadata,
     strip_pdf_outline,
@@ -781,6 +806,174 @@ def _tool_remove_link(args: dict) -> dict:
     out = remove_link(_read_pdf(str(args["pdf"])), page_idx, link_idx)
     write_bytes_atomic(str(args["out_pdf"]), out)
     return {"out_pdf": str(args["out_pdf"]), "page": page_idx + 1, "link_idx": link_idx, "bytes": len(out)}
+
+def _tool_links_html(args: dict) -> dict:
+    return {"html": export_links_html(_read_pdf(str(args["pdf"])))}
+
+
+def _tool_find_dups(args: dict) -> dict:
+    groups = find_duplicate_pages(_read_pdf(str(args["pdf"])))
+    return {"group_count": len(groups), "groups": groups}
+
+
+def _tool_remove_dups(args: dict) -> dict:
+    out, removed = remove_duplicate_pages(_read_pdf(str(args["pdf"])))
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "removed": removed}
+
+
+def _tool_page_text(args: dict) -> dict:
+    page = _require_int_arg(args, "page", 1)
+    return {"page": page, "text": extract_page_text(_read_pdf(str(args["pdf"])), page)}
+
+
+def _tool_count_matches(args: dict) -> dict:
+    return count_matches_per_page(
+        _read_pdf(str(args["pdf"])),
+        str(args["pattern"]),
+        is_regex=bool(args.get("is_regex", False)),
+        case_sensitive=bool(args.get("case_sensitive", False)),
+    )
+
+
+def _tool_summary_md(args: dict) -> dict:
+    import os
+
+    path = str(args["pdf"])
+    return {"markdown": export_summary_markdown(_read_pdf(path), name=os.path.basename(path))}
+
+
+def _tool_split_odd_even(args: dict) -> dict:
+    import os
+
+    pdf_path = str(args["pdf"])
+    out_dir = str(args["out_dir"])
+    stem = os.path.splitext(os.path.basename(pdf_path))[0] or "document"
+    odd_b, even_b = split_pdf_odd_even(_read_pdf(pdf_path))
+    os.makedirs(out_dir, exist_ok=True)
+    files = [f"{stem}_odd.pdf"]
+    write_bytes_atomic(os.path.join(out_dir, files[0]), odd_b)
+    if even_b is not None:
+        files.append(f"{stem}_even.pdf")
+        write_bytes_atomic(os.path.join(out_dir, files[1]), even_b)
+    return {"out_dir": out_dir, "files": files, "count": len(files)}
+
+
+def _tool_crop_percent(args: dict) -> dict:
+    pct = float(args.get("percent", 5.0))
+    out = crop_pages_by_percent(
+        _read_pdf(str(args["pdf"])),
+        left_pct=float(args.get("left_pct", pct)),
+        top_pct=float(args.get("top_pct", pct)),
+        right_pct=float(args.get("right_pct", pct)),
+        bottom_pct=float(args.get("bottom_pct", pct)),
+    )
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "bytes": len(out)}
+
+
+def _tool_toc_csv(args: dict) -> dict:
+    return {"csv": export_toc_csv(_read_pdf(str(args["pdf"])))}
+
+
+def _tool_page_bytes(args: dict) -> dict:
+    return audit_page_sizes_bytes(_read_pdf(str(args["pdf"])))
+
+
+def _tool_blocks_json(args: dict) -> dict:
+    import json
+
+    return json.loads(export_text_blocks_json(_read_pdf(str(args["pdf"]))))
+
+
+def _tool_audit_labels(args: dict) -> dict:
+    return audit_page_labels(_read_pdf(str(args["pdf"])))
+
+
+def _tool_new_template(args: dict) -> dict:
+    kind = str(args.get("kind") or "blank")
+    pages = _require_int_arg(args, "pages", 1)
+    preset = str(args.get("preset") or "A4")
+    out = create_template_pdf(kind=kind, pages=pages, preset=preset)
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "kind": kind, "pages": pages, "bytes": len(out)}
+
+
+def _tool_search_snippets(args: dict) -> dict:
+    hits = search_text_snippets(
+        _read_pdf(str(args["pdf"])),
+        str(args["pattern"]),
+        is_regex=bool(args.get("is_regex", False)),
+        case_sensitive=bool(args.get("case_sensitive", False)),
+    )
+    return {"count": len(hits), "hits": hits}
+
+
+def _tool_pages_zip(args: dict) -> dict:
+    import os
+
+    pdf_path = str(args["pdf"])
+    dpi = _require_int_arg(args, "dpi", 120)
+    fmt = str(args.get("format") or "png")
+    zbytes, count = export_pages_as_images_zip(
+        _read_pdf(pdf_path), dpi=dpi, fmt=fmt, base_name=os.path.basename(pdf_path)
+    )
+    write_bytes_atomic(str(args["out_zip"]), zbytes)
+    return {"out_zip": str(args["out_zip"]), "count": count, "bytes": len(zbytes)}
+
+
+def _tool_page_words(args: dict) -> dict:
+    return get_page_word_counts(_read_pdf(str(args["pdf"])))
+
+
+def _tool_meta_md(args: dict) -> dict:
+    return {"markdown": export_metadata_markdown(_read_pdf(str(args["pdf"])))}
+
+
+def _tool_reorder_pages(args: dict) -> dict:
+    out = reorder_pages_by_list(_read_pdf(str(args["pdf"])), str(args["sequence"]))
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "bytes": len(out)}
+
+
+def _tool_shift_toc(args: dict) -> dict:
+    offset = _require_int_arg(args, "offset", 0)
+    out, shifted = shift_outline_pages(_read_pdf(str(args["pdf"])), offset)
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "shifted": shifted}
+
+
+def _tool_forms_schema(args: dict) -> dict:
+    import json
+
+    rows = json.loads(export_form_fields_json(_read_pdf(str(args["pdf"]))))
+    return {"count": len(rows), "fields": rows}
+
+
+def _tool_lock_forms(args: dict) -> dict:
+    out, locked = lock_form_fields(_read_pdf(str(args["pdf"])))
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "locked": locked}
+
+
+def _tool_head_tail(args: dict) -> dict:
+    count = _require_int_arg(args, "count", 1)
+    mode = str(args.get("mode") or "head")
+    out = extract_head_tail_pages(_read_pdf(str(args["pdf"])), count, mode=mode)
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "mode": mode, "count": count, "bytes": len(out)}
+
+
+def _tool_text_density(args: dict) -> dict:
+    thr = _require_int_arg(args, "threshold", 50)
+    return audit_text_density(_read_pdf(str(args["pdf"])), low_char_threshold=thr)
+
+
+def _tool_strip_js(args: dict) -> dict:
+    out, removed = strip_pdf_javascript(_read_pdf(str(args["pdf"])))
+    write_bytes_atomic(str(args["out_pdf"]), out)
+    return {"out_pdf": str(args["out_pdf"]), "removed": removed}
+
 
 TOOL_REGISTRY: dict[str, ToolSpec] = {
     spec.name: spec
@@ -1737,6 +1930,283 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
                 "required": ["pdf", "out_pdf", "page_idx", "link_idx"],
             },
             handler=_tool_remove_link,
+        ),
+        ToolSpec(
+            name="pdf_links_html",
+            description="Export PDF links as sanitized HTML-escaped markup.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_links_html,
+        ),
+        ToolSpec(
+            name="pdf_find_dups",
+            description="Detect identical/duplicate pages via low-DPI pixel + text SHA-256 hashing.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_find_dups,
+        ),
+        ToolSpec(
+            name="pdf_remove_dups",
+            description="Remove duplicate pages keeping first occurrence and preserving at least one page.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}, "out_pdf": {"type": "string"}},
+                "required": ["pdf", "out_pdf"],
+            },
+            handler=_tool_remove_dups,
+        ),
+        ToolSpec(
+            name="pdf_page_text",
+            description="Extract healed reading-order text for a single 1-based page number.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}, "page": {"type": "integer"}},
+                "required": ["pdf", "page"],
+            },
+            handler=_tool_page_text,
+        ),
+        ToolSpec(
+            name="pdf_count_matches",
+            description="Return per-page match counts and total count for a text or regex query.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "pattern": {"type": "string"},
+                    "is_regex": {"type": "boolean"},
+                    "case_sensitive": {"type": "boolean"},
+                },
+                "required": ["pdf", "pattern"],
+            },
+            handler=_tool_count_matches,
+        ),
+        ToolSpec(
+            name="pdf_summary_md",
+            description="Render a concise Markdown summary card combining quick summary, fingerprint, and stats.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_summary_md,
+        ),
+        ToolSpec(
+            name="pdf_split_odd_even",
+            description="Split a PDF into odd-page and even-page PDFs inside out_dir.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}, "out_dir": {"type": "string"}},
+                "required": ["pdf", "out_dir"],
+            },
+            handler=_tool_split_odd_even,
+        ),
+        ToolSpec(
+            name="pdf_crop_percent",
+            description="Crop PDF margins by percentage (0..40%) of each page's own dimensions.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "out_pdf": {"type": "string"},
+                    "percent": {"type": "number"},
+                },
+                "required": ["pdf", "out_pdf"],
+            },
+            handler=_tool_crop_percent,
+        ),
+        ToolSpec(
+            name="pdf_toc_csv",
+            description="Export document bookmarks/outline entries (level, title, page) as CSV.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_toc_csv,
+        ),
+        ToolSpec(
+            name="pdf_page_bytes",
+            description="Report per-page uncompressed content stream sizes and image counts.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_page_bytes,
+        ),
+        ToolSpec(
+            name="pdf_blocks_json",
+            description="Export per-page healed text blocks with bounding boxes as JSON.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_blocks_json,
+        ),
+        ToolSpec(
+            name="pdf_audit_labels",
+            description="Detect duplicate logical page labels and summarize raw rules vs labels.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_audit_labels,
+        ),
+        ToolSpec(
+            name="pdf_new_template",
+            description="Generate a multi-page blank, lined, or grid template PDF.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "out_pdf": {"type": "string"},
+                    "kind": {"type": "string"},
+                    "pages": {"type": "integer"},
+                    "preset": {"type": "string"},
+                },
+                "required": ["out_pdf"],
+            },
+            handler=_tool_new_template,
+        ),
+        ToolSpec(
+            name="pdf_search_snippets",
+            description="Search text or regex and return matching context snippets per page.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "pattern": {"type": "string"},
+                    "is_regex": {"type": "boolean"},
+                    "case_sensitive": {"type": "boolean"},
+                },
+                "required": ["pdf", "pattern"],
+            },
+            handler=_tool_search_snippets,
+        ),
+        ToolSpec(
+            name="pdf_pages_zip",
+            description="Render all PDF pages to PNG/JPEG images bundled in a ZIP archive.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "out_zip": {"type": "string"},
+                    "dpi": {"type": "integer"},
+                    "format": {"type": "string"},
+                },
+                "required": ["pdf", "out_zip"],
+            },
+            handler=_tool_pages_zip,
+        ),
+        ToolSpec(
+            name="pdf_page_words",
+            description="Return per-page word, character, and line counts plus document totals.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_page_words,
+        ),
+        ToolSpec(
+            name="pdf_meta_md",
+            description="Export non-empty classic PDF metadata pairs as a Markdown table.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_meta_md,
+        ),
+        ToolSpec(
+            name="pdf_reorder_pages",
+            description="Reorder or subset PDF pages according to a 1-based sequence string.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "sequence": {"type": "string"},
+                    "out_pdf": {"type": "string"},
+                },
+                "required": ["pdf", "sequence", "out_pdf"],
+            },
+            handler=_tool_reorder_pages,
+        ),
+        ToolSpec(
+            name="pdf_shift_toc",
+            description="Shift all bookmark/outline page numbers by a signed offset clamped to bounds.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "offset": {"type": "integer"},
+                    "out_pdf": {"type": "string"},
+                },
+                "required": ["pdf", "offset", "out_pdf"],
+            },
+            handler=_tool_shift_toc,
+        ),
+        ToolSpec(
+            name="pdf_forms_schema",
+            description="Export full interactive form widget metadata schema as structured JSON.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_forms_schema,
+        ),
+        ToolSpec(
+            name="pdf_lock_forms",
+            description="Mark all interactive PDF form widgets read-only without flattening values.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}, "out_pdf": {"type": "string"}},
+                "required": ["pdf", "out_pdf"],
+            },
+            handler=_tool_lock_forms,
+        ),
+        ToolSpec(
+            name="pdf_head_tail",
+            description="Extract the first N ('head') or last N ('tail') pages of a PDF.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pdf": {"type": "string"},
+                    "count": {"type": "integer"},
+                    "mode": {"type": "string"},
+                    "out_pdf": {"type": "string"},
+                },
+                "required": ["pdf", "count", "out_pdf"],
+            },
+            handler=_tool_head_tail,
+        ),
+        ToolSpec(
+            name="pdf_text_density",
+            description="Report characters per page, average density, and sparse pages below threshold.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}, "threshold": {"type": "integer"}},
+                "required": ["pdf"],
+            },
+            handler=_tool_text_density,
+        ),
+        ToolSpec(
+            name="pdf_strip_js",
+            description="Strip /JavaScript, /JS, /OpenAction, and /AA action keys cleanly.",
+            input_schema={
+                "type": "object",
+                "properties": {"pdf": {"type": "string"}, "out_pdf": {"type": "string"}},
+                "required": ["pdf", "out_pdf"],
+            },
+            handler=_tool_strip_js,
         ),
     )
 }

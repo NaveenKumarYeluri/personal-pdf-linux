@@ -3952,3 +3952,1335 @@ def test_phase6_attachments_annotations_links(tmp_path, capsys):
 
     assert cli_main(["add-link", str(src), str(link_added), "40", "40", "150", "60", "--page", "1", "--uri", "https://example.org"]) == 0
     assert cli_main(["remove-link", str(link_added), str(link_rem), "0", "--page", "1"]) == 0
+
+
+
+def test_labels_interleave_and_blank_page_guards_bug_163_to_167():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import (
+        detect_blank_pages,
+        get_page_labels,
+        interleave_pdfs,
+        remove_blank_pages,
+        set_page_labels,
+    )
+
+    d = pymupdf.open()
+    d.new_page()
+    raw = d.tobytes()
+    buf = bytearray(raw)
+    d.close()
+
+    for bad in (b"", "not-bytes"):
+        with pytest.raises(ValueError):
+            get_page_labels(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            set_page_labels(bad, [])  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            detect_blank_pages(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            remove_blank_pages(bad)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError):
+        interleave_pdfs(b"", raw)
+    with pytest.raises(ValueError):
+        interleave_pdfs(raw, b"")
+
+    out, removed = remove_blank_pages(buf)
+    assert removed == 0 and isinstance(out, bytes)
+
+
+
+def test_stats_stamp_burst_reverse_flatten_guards_bug_168_to_172():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import (
+        burst_pdf_pages,
+        compute_document_stats,
+        flatten_pdf_all,
+        reverse_pdf_pages,
+        stamp_pages_text,
+    )
+
+    for bad in (b"", "not-bytes"):
+        with pytest.raises(ValueError):
+            compute_document_stats(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            stamp_pages_text(bad, "DRAFT")  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            burst_pdf_pages(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            reverse_pdf_pages(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            flatten_pdf_all(bad)  # type: ignore[arg-type]
+
+    d = pymupdf.open()
+    d.new_page()
+    buf = bytearray(d.tobytes())
+    d.close()
+
+    out_rev = reverse_pdf_pages(buf)
+    assert isinstance(out_rev, bytes)
+
+
+
+def test_export_links_html_escapes_and_sanitizes_schemes():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import add_link, export_links_html
+
+    d = pymupdf.open()
+    d.new_page()
+    d.new_page()
+    raw = add_link(d.tobytes(), 0, (10, 10, 80, 30), uri="https://example.org/a?b=1&c=2")
+    raw = add_link(raw, 0, (10, 40, 80, 60), target_page_idx=1)
+    d.close()
+
+    html_out = export_links_html(raw)
+    assert '<a href="https://example.org/a?b=1&amp;c=2">' in html_out
+    assert '<a href="#page=2">Page 2</a>' in html_out
+
+    with pytest.raises(ValueError):
+        export_links_html(b"")
+    with pytest.raises(ValueError):
+        export_links_html("bad")  # type: ignore[arg-type]
+
+
+
+def test_find_duplicate_pages_groups_identical_pages():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import find_duplicate_pages
+
+    d = pymupdf.open()
+    for txt in ("Same Slide", "Unique Slide", "Same Slide", "Same Slide"):
+        pg = d.new_page(width=200, height=200)
+        pg.insert_text((30, 60), txt)
+    raw = d.tobytes()
+    d.close()
+
+    groups = find_duplicate_pages(raw)
+    assert groups == [[1, 3, 4]]
+
+    with pytest.raises(ValueError):
+        find_duplicate_pages(b"")
+    with pytest.raises(ValueError):
+        find_duplicate_pages(raw, dpi=5)
+    with pytest.raises(ValueError):
+        find_duplicate_pages(raw, dpi=True)  # type: ignore[arg-type]
+
+
+
+def test_extract_page_text_bounds_and_content():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import extract_page_text
+
+    d = pymupdf.open()
+    p1 = d.new_page()
+    p1.insert_text((30, 50), "First page text")
+    p2 = d.new_page()
+    p2.insert_text((30, 50), "Second page text")
+    raw = d.tobytes()
+    d.close()
+
+    assert "First page text" in extract_page_text(raw, 1)
+    assert "Second page text" in extract_page_text(raw, 2)
+
+    with pytest.raises(ValueError):
+        extract_page_text(b"", 1)
+    with pytest.raises(ValueError):
+        extract_page_text(raw, 0)
+    with pytest.raises(ValueError):
+        extract_page_text(raw, 3)
+    with pytest.raises(ValueError):
+        extract_page_text(raw, True)  # type: ignore[arg-type]
+
+
+
+def test_count_matches_per_page_literal_and_regex():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import count_matches_per_page
+
+    d = pymupdf.open()
+    p1 = d.new_page()
+    p1.insert_text((30, 50), "Invoice 101 and invoice 102")
+    p2 = d.new_page()
+    p2.insert_text((30, 50), "No match here")
+    p3 = d.new_page()
+    p3.insert_text((30, 50), "INVOICE 103")
+    raw = d.tobytes()
+    d.close()
+
+    res = count_matches_per_page(raw, "invoice")
+    assert res["total"] == 3 and res["pages"] == [{"page": 1, "count": 2}, {"page": 3, "count": 1}]
+
+    res_cs = count_matches_per_page(raw, r"Invoice\s+\d+", is_regex=True, case_sensitive=True)
+    assert res_cs["total"] == 1 and res_cs["pages"] == [{"page": 1, "count": 1}]
+
+    with pytest.raises(ValueError):
+        count_matches_per_page(b"", "x")
+    with pytest.raises(ValueError):
+        count_matches_per_page(raw, "")
+    with pytest.raises(ValueError):
+        count_matches_per_page(raw, "[bad", is_regex=True)
+
+
+
+def test_remove_duplicate_pages_keeps_first_and_single_page():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import remove_duplicate_pages
+
+    d = pymupdf.open()
+    for txt in ("A", "B", "A", "C", "B"):
+        pg = d.new_page(width=200, height=200)
+        pg.insert_text((30, 50), txt)
+    raw = d.tobytes()
+    d.close()
+
+    dedup, removed = remove_duplicate_pages(raw)
+    assert removed == 2
+    chk = pymupdf.open(stream=dedup, filetype="pdf")
+    try:
+        assert len(chk) == 3
+        assert [p.get_text().strip() for p in chk] == ["A", "B", "C"]
+    finally:
+        chk.close()
+
+    # No-op returns immutable bytes
+    buf = bytearray(dedup)
+    same, rem2 = remove_duplicate_pages(buf)
+    assert rem2 == 0 and isinstance(same, bytes)
+
+    with pytest.raises(ValueError):
+        remove_duplicate_pages(b"")
+
+
+
+def test_export_summary_markdown_renders_table_and_title():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import export_summary_markdown, update_metadata
+
+    d = pymupdf.open()
+    p = d.new_page()
+    p.insert_text((30, 50), "Summary card sample text here")
+    raw = update_metadata(d.tobytes(), {"author": "Ada Lovelace"})
+    d.close()
+
+    md = export_summary_markdown(raw, name="annual_report_2027.pdf")
+    assert "# Annual Report 2027" in md
+    assert "| Author | Ada Lovelace |" in md
+    assert "| Pages | 1 |" in md
+    assert "| Words | 5 |" in md
+
+    with pytest.raises(ValueError):
+        export_summary_markdown(b"")
+    with pytest.raises(ValueError):
+        export_summary_markdown("bad")  # type: ignore[arg-type]
+
+
+
+def test_apply_branding_bundle_applies_watermark_stamp_and_metadata():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import apply_branding_bundle, get_metadata
+
+    d = pymupdf.open()
+    pg = d.new_page()
+    pg.insert_text((40, 60), "Body content")
+    raw = d.tobytes()
+    d.close()
+
+    branded = apply_branding_bundle(
+        raw,
+        watermark_text="CONFIDENTIAL",
+        watermark_opacity=0.2,
+        stamp_text="Page {page}/{total}",
+        stamp_position="bottom-right",
+        metadata={"title": "Branded Doc", "author": "Legal"},
+    )
+    meta = get_metadata(branded)
+    assert meta["title"] == "Branded Doc" and meta["author"] == "Legal"
+    chk = pymupdf.open(stream=branded, filetype="pdf")
+    try:
+        txt = chk[0].get_text()
+        assert "CONFIDENTIAL" in txt and "Page 1/1" in txt
+    finally:
+        chk.close()
+
+    # No-op returns immutable bytes
+    buf = bytearray(raw)
+    assert isinstance(apply_branding_bundle(buf), bytes)
+
+    with pytest.raises(ValueError):
+        apply_branding_bundle(b"")
+
+
+
+def test_m19_automation_and_cli_subcommands(tmp_path, capsys):
+    import json
+    import pymupdf
+    from app.cli import main as cli_main
+    from app.core.automation import execute_tool, list_tools
+    from app.core.document_ops import add_link
+
+    d = pymupdf.open()
+    for txt in ("Token alpha", "Unique beta", "Token alpha"):
+        pg = d.new_page(width=200, height=200)
+        pg.insert_text((25, 45), txt)
+    raw = add_link(d.tobytes(), 0, (10, 10, 80, 30), uri="https://example.org")
+    d.close()
+
+    src = tmp_path / "m19_sample.pdf"
+    src.write_bytes(raw)
+
+    names = {t["name"] for t in list_tools()}
+    for expected in (
+        "pdf_links_html",
+        "pdf_find_dups",
+        "pdf_remove_dups",
+        "pdf_page_text",
+        "pdf_count_matches",
+        "pdf_summary_md",
+    ):
+        assert expected in names
+
+    # Automation handlers
+    assert "https://example.org" in execute_tool("pdf_links_html", {"pdf": str(src)})["html"]
+    assert execute_tool("pdf_find_dups", {"pdf": str(src)})["groups"] == [[1, 3]]
+
+    dedup_auto = tmp_path / "dedup_auto.pdf"
+    assert execute_tool("pdf_remove_dups", {"pdf": str(src), "out_pdf": str(dedup_auto)})["removed"] == 1
+
+    assert "Unique beta" in execute_tool("pdf_page_text", {"pdf": str(src), "page": 2})["text"]
+    assert execute_tool("pdf_count_matches", {"pdf": str(src), "pattern": "alpha"})["total"] == 2
+    assert "# M19 Sample" in execute_tool("pdf_summary_md", {"pdf": str(src)})["markdown"]
+
+    # CLI subcommands
+    out_html = tmp_path / "links.html"
+    assert cli_main(["links-html", str(src), str(out_html)]) == 0
+    assert "https://example.org" in out_html.read_text(encoding="utf-8")
+
+    assert cli_main(["find-dups", str(src), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["groups"] == [[1, 3]]
+
+    dedup_cli = tmp_path / "dedup_cli.pdf"
+    assert cli_main(["remove-dups", str(src), str(dedup_cli)]) == 0
+    assert "Removed 1 duplicate page(s)" in capsys.readouterr().out
+
+    assert cli_main(["page-text", str(src), "2"]) == 0
+    assert "Unique beta" in capsys.readouterr().out
+
+    assert cli_main(["count-matches", str(src), "alpha", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["total"] == 2
+
+    out_md = tmp_path / "summary.md"
+    assert cli_main(["summary-md", str(src), str(out_md)]) == 0
+    assert "# M19 Sample" in out_md.read_text(encoding="utf-8")
+
+
+
+def test_redact_bates_preflight_extract_duplicate_guards_bug_173_to_177():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import (
+        duplicate_pdf_pages,
+        extract_pdf_pages,
+        list_redaction_hits,
+        remove_bates_numbering,
+        run_pdf_preflight,
+    )
+
+    d = pymupdf.open()
+    d.new_page()
+    raw = d.tobytes()
+    buf = bytearray(raw)
+    d.close()
+
+    for bad in (b"", "not-bytes"):
+        with pytest.raises(ValueError):
+            list_redaction_hits(bad, "x")  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            remove_bates_numbering(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            run_pdf_preflight(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            extract_pdf_pages(bad, [0])  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            duplicate_pdf_pages(bad, [0])  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError):
+        list_redaction_hits(raw, "[unclosed", is_regex=True)
+
+    out_b, removed_b = remove_bates_numbering(buf)
+    assert removed_b is False and isinstance(out_b, bytes)
+    out_d = duplicate_pdf_pages(buf, [])
+    assert isinstance(out_d, bytes)
+
+
+
+def test_insert_zip_label_rules_md_strip_meta_guards_bug_178_to_182():
+    import pytest
+    from app.core.document_ops import (
+        export_images_zip,
+        export_text_markdown,
+        get_page_label_rules,
+        insert_blank_pages,
+        strip_pdf_metadata,
+    )
+
+    for bad in (b"", "not-bytes"):
+        with pytest.raises(ValueError):
+            insert_blank_pages(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            export_images_zip(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            get_page_label_rules(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            export_text_markdown(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            strip_pdf_metadata(bad)  # type: ignore[arg-type]
+
+
+
+def test_split_pdf_odd_even_parity_and_single_page():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import split_pdf_odd_even
+
+    d = pymupdf.open()
+    for i in range(5):
+        pg = d.new_page()
+        pg.insert_text((30, 50), f"P{i + 1}")
+    raw = d.tobytes()
+    d.close()
+
+    odd_b, even_b = split_pdf_odd_even(raw)
+    assert even_b is not None
+    do = pymupdf.open(stream=odd_b, filetype="pdf")
+    de = pymupdf.open(stream=even_b, filetype="pdf")
+    try:
+        assert [p.get_text().strip() for p in do] == ["P1", "P3", "P5"]
+        assert [p.get_text().strip() for p in de] == ["P2", "P4"]
+    finally:
+        de.close()
+        do.close()
+
+    d1 = pymupdf.open()
+    d1.new_page()
+    o1, e1 = split_pdf_odd_even(d1.tobytes())
+    d1.close()
+    assert isinstance(o1, bytes) and e1 is None
+
+    with pytest.raises(ValueError):
+        split_pdf_odd_even(b"")
+
+
+
+def test_crop_pages_by_percent_mixed_sizes():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import crop_pages_by_percent
+
+    d = pymupdf.open()
+    d.new_page(width=400, height=200)
+    d.new_page(width=200, height=500)
+    raw = d.tobytes()
+    d.close()
+
+    cropped = crop_pages_by_percent(raw, left_pct=10.0, right_pct=10.0, top_pct=5.0, bottom_pct=5.0)
+    chk = pymupdf.open(stream=cropped, filetype="pdf")
+    try:
+        assert abs(chk[0].cropbox.width - 320.0) < 1.0 and abs(chk[0].cropbox.height - 180.0) < 1.0
+        assert abs(chk[1].cropbox.width - 160.0) < 1.0 and abs(chk[1].cropbox.height - 450.0) < 1.0
+    finally:
+        chk.close()
+
+    with pytest.raises(ValueError):
+        crop_pages_by_percent(b"")
+    with pytest.raises(ValueError):
+        crop_pages_by_percent(raw, left_pct=45.0)
+    with pytest.raises(ValueError):
+        crop_pages_by_percent(raw, top_pct=True)  # type: ignore[arg-type]
+
+
+
+def test_export_toc_csv_escapes_and_formats_rows():
+    import csv
+    import io
+    import pymupdf
+    import pytest
+    from app.core.document_ops import export_toc_csv
+
+    d = pymupdf.open()
+    d.new_page()
+    d.new_page()
+    d.set_toc([[1, 'Intro, "Overview"', 1], [2, "Details\nLine", 2]])
+    raw = d.tobytes()
+    d.close()
+
+    csv_txt = export_toc_csv(raw)
+    rows = list(csv.reader(io.StringIO(csv_txt)))
+    assert rows == [["level", "title", "page"], ["1", 'Intro, "Overview"', "1"], ["2", "Details Line", "2"]]
+
+    with pytest.raises(ValueError):
+        export_toc_csv(b"")
+    with pytest.raises(ValueError):
+        export_toc_csv("bad")  # type: ignore[arg-type]
+
+
+
+def test_get_pdf_info_pairs_sorted_and_non_empty():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import get_pdf_info_pairs, update_metadata
+
+    d = pymupdf.open()
+    d.new_page()
+    raw = update_metadata(d.tobytes(), {"title": "Spec Doc", "author": "Grace", "subject": ""})
+    d.close()
+
+    pairs = get_pdf_info_pairs(raw)
+    keys = [p["key"] for p in pairs]
+    assert "title" in keys and "author" in keys
+    assert "subject" not in keys
+    assert keys == sorted(keys, key=str.lower)
+
+    with pytest.raises(ValueError):
+        get_pdf_info_pairs(b"")
+    with pytest.raises(ValueError):
+        get_pdf_info_pairs("bad")  # type: ignore[arg-type]
+
+
+
+def test_audit_page_sizes_bytes_identifies_heaviest_page():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import audit_page_sizes_bytes
+
+    d = pymupdf.open()
+    d.new_page()
+    heavy = d.new_page()
+    for y in range(40, 700, 14):
+        heavy.insert_text((30, y), "Dense text line " * 4)
+    raw = d.tobytes()
+    d.close()
+
+    rep = audit_page_sizes_bytes(raw)
+    assert rep["page_count"] == 2
+    assert rep["heaviest_page"] == 2
+    assert rep["pages"][1]["content_bytes"] > rep["pages"][0]["content_bytes"]
+
+    with pytest.raises(ValueError):
+        audit_page_sizes_bytes(b"")
+    with pytest.raises(ValueError):
+        audit_page_sizes_bytes("bad")  # type: ignore[arg-type]
+
+
+
+def test_export_text_blocks_json_structure_and_bbox():
+    import json
+    import pymupdf
+    import pytest
+    from app.core.document_ops import export_text_blocks_json
+
+    d = pymupdf.open()
+    pg = d.new_page(width=400, height=400)
+    pg.insert_text((50, 80), "Block alpha")
+    raw = d.tobytes()
+    d.close()
+
+    data = json.loads(export_text_blocks_json(raw))
+    assert data["page_count"] == 1
+    blocks = data["pages"][0]["blocks"]
+    assert len(blocks) >= 1
+    assert "Block alpha" in blocks[0]["text"]
+    assert len(blocks[0]["bbox"]) == 4
+
+    with pytest.raises(ValueError):
+        export_text_blocks_json(b"")
+    with pytest.raises(ValueError):
+        export_text_blocks_json("bad")  # type: ignore[arg-type]
+
+
+
+def test_audit_page_labels_detects_duplicates():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import audit_page_labels, set_page_labels
+
+    d = pymupdf.open()
+    for _ in range(3):
+        d.new_page()
+    raw = d.tobytes()
+    d.close()
+
+    ok = audit_page_labels(raw)
+    assert ok["healthy"] is True and ok["duplicates"] == {}
+
+    dup_pdf = set_page_labels(
+        raw,
+        [
+            {"startpage": 0, "style": "D", "prefix": "A-", "firstpagenum": 1},
+            {"startpage": 2, "style": "D", "prefix": "A-", "firstpagenum": 1},
+        ],
+    )
+    bad = audit_page_labels(dup_pdf)
+    assert bad["healthy"] is False
+    assert bad["duplicates"] == {"A-1": [1, 3]}
+
+    with pytest.raises(ValueError):
+        audit_page_labels(b"")
+    with pytest.raises(ValueError):
+        audit_page_labels("bad")  # type: ignore[arg-type]
+
+
+
+def test_m20_automation_and_cli_subcommands(tmp_path, capsys):
+    import json
+    import pymupdf
+    from app.cli import main as cli_main
+    from app.core.automation import execute_tool, list_tools
+
+    d = pymupdf.open()
+    p1 = d.new_page(width=400, height=500)
+    p1.insert_text((40, 60), "Odd page text")
+    p2 = d.new_page(width=400, height=500)
+    p2.insert_text((40, 60), "Even page text")
+    d.set_toc([[1, "Chapter 1", 1], [2, "Section 1.1", 2]])
+    src = tmp_path / "m20.pdf"
+    src.write_bytes(d.tobytes())
+    d.close()
+
+    names = {t["name"] for t in list_tools()}
+    for expected in (
+        "pdf_split_odd_even",
+        "pdf_crop_percent",
+        "pdf_toc_csv",
+        "pdf_page_bytes",
+        "pdf_blocks_json",
+        "pdf_audit_labels",
+    ):
+        assert expected in names
+
+    # Automation handlers
+    oe_auto = tmp_path / "oe_auto"
+    assert execute_tool("pdf_split_odd_even", {"pdf": str(src), "out_dir": str(oe_auto)})["count"] == 2
+
+    crop_auto = tmp_path / "crop_auto.pdf"
+    assert execute_tool("pdf_crop_percent", {"pdf": str(src), "out_pdf": str(crop_auto), "percent": 10.0})["bytes"] > 0
+
+    assert "Chapter 1" in execute_tool("pdf_toc_csv", {"pdf": str(src)})["csv"]
+    assert execute_tool("pdf_page_bytes", {"pdf": str(src)})["page_count"] == 2
+    assert execute_tool("pdf_blocks_json", {"pdf": str(src)})["page_count"] == 2
+    assert execute_tool("pdf_audit_labels", {"pdf": str(src)})["healthy"] is True
+
+    # CLI subcommands
+    oe_cli = tmp_path / "oe_cli"
+    assert cli_main(["split-odd-even", str(src), str(oe_cli)]) == 0
+    assert "Wrote 2 file(s)" in capsys.readouterr().out
+
+    crop_cli = tmp_path / "crop_cli.pdf"
+    assert cli_main(["crop-percent", str(src), str(crop_cli), "--percent", "10"]) == 0
+    assert crop_cli.exists()
+    capsys.readouterr()
+
+    toc_out = tmp_path / "toc.csv"
+    assert cli_main(["toc-csv", str(src), str(toc_out)]) == 0
+    assert "Chapter 1" in toc_out.read_text(encoding="utf-8")
+
+    assert cli_main(["page-bytes", str(src), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["page_count"] == 2
+
+    blk_out = tmp_path / "blocks.json"
+    assert cli_main(["blocks-json", str(src), str(blk_out)]) == 0
+    assert json.loads(blk_out.read_text(encoding="utf-8"))["page_count"] == 2
+
+    assert cli_main(["audit-labels", str(src), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["healthy"] is True
+
+
+
+def test_ocr_fonts_links_guards_bug_183_to_187():
+    import pytest
+    from app.core.document_ops import (
+        add_link,
+        audit_pdf_fonts,
+        detect_image_only_pages,
+        list_links,
+        ocr_pdf_tesseract,
+    )
+
+    for bad in (b"", "not-bytes"):
+        with pytest.raises(ValueError):
+            detect_image_only_pages(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            ocr_pdf_tesseract(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            audit_pdf_fonts(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            list_links(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            add_link(bad, 0, (10, 10, 80, 30), uri="https://example.com")  # type: ignore[arg-type]
+
+
+
+def test_remove_link_annots_toc_guards_bug_188_to_192():
+    import json
+    import pymupdf
+    import pytest
+    from app.core.document_ops import (
+        auto_generate_toc,
+        export_annotations_summary,
+        export_toc_json,
+        export_toc_markdown,
+        remove_link,
+    )
+
+    for bad in (b"", "not-bytes"):
+        with pytest.raises(ValueError):
+            remove_link(bad, 0, 0)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            export_annotations_summary(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            export_toc_json(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            export_toc_markdown(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            auto_generate_toc(bad)  # type: ignore[arg-type]
+
+    d = pymupdf.open()
+    d.new_page()
+    raw = d.tobytes()
+    d.close()
+
+    class _BoolTocDoc:
+        def get_toc(self, simple=True):
+            return [[True, "SkipBool", 1], [1, "SkipPgBool", False], [1, "Valid", 1]]
+
+        def close(self):
+            pass
+
+    orig_open = pymupdf.open
+    pymupdf.open = lambda *a, **kw: _BoolTocDoc()  # type: ignore[assignment]
+    try:
+        entries = json.loads(export_toc_json(raw))
+        md = export_toc_markdown(raw)
+    finally:
+        pymupdf.open = orig_open  # type: ignore[assignment]
+    assert entries == [{"level": 1, "title": "Valid", "page": 1}]
+    assert "SkipBool" not in md and "SkipPgBool" not in md and "Valid" in md
+
+
+
+def test_create_template_pdf_kinds_and_validation():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import PAGE_SIZE_PRESETS, create_template_pdf
+
+    for kind in ("blank", "lined", "grid"):
+        raw = create_template_pdf(kind=kind, pages=2, preset="Letter", spacing=24.0)
+        d = pymupdf.open(stream=raw, filetype="pdf")
+        try:
+            assert len(d) == 2
+            pw, ph = PAGE_SIZE_PRESETS["Letter"]
+            assert abs(d[0].rect.width - pw) < 1.0 and abs(d[0].rect.height - ph) < 1.0
+            if kind == "blank":
+                assert len(d[0].get_drawings()) == 0
+            else:
+                assert len(d[0].get_drawings()) > 0
+        finally:
+            d.close()
+
+    with pytest.raises(ValueError):
+        create_template_pdf(kind="dots")
+    with pytest.raises(ValueError):
+        create_template_pdf(pages=0)
+    with pytest.raises(ValueError):
+        create_template_pdf(pages=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        create_template_pdf(preset="B5")
+    with pytest.raises(ValueError):
+        create_template_pdf(spacing=2.0)
+
+
+
+def test_search_text_snippets_context_and_regex():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import search_text_snippets
+
+    d = pymupdf.open()
+    pg = d.new_page()
+    pg.insert_text((30, 50), "Prefix text around target_token-42 and suffix text right after it.")
+    raw = d.tobytes()
+    d.close()
+
+    hits = search_text_snippets(raw, "target_token-42", context_chars=12)
+    assert len(hits) == 1
+    assert hits[0]["page"] == 1 and hits[0]["match"] == "target_token-42"
+    assert "around target_token-42 and" in hits[0]["context"]
+
+    rhits = search_text_snippets(raw, r"target_token-\d+", is_regex=True)
+    assert len(rhits) == 1
+
+    with pytest.raises(ValueError):
+        search_text_snippets(b"", "x")
+    with pytest.raises(ValueError):
+        search_text_snippets(raw, "")
+    with pytest.raises(ValueError):
+        search_text_snippets(raw, "[bad", is_regex=True)
+
+
+
+def test_export_pages_as_images_zip_png_and_jpeg():
+    import io
+    import zipfile
+    import pymupdf
+    import pytest
+    from app.core.document_ops import export_pages_as_images_zip
+
+    d = pymupdf.open()
+    d.new_page(width=200, height=200)
+    d.new_page(width=200, height=200)
+    raw = d.tobytes()
+    d.close()
+
+    zbytes, cnt = export_pages_as_images_zip(raw, dpi=72, fmt="png", base_name="slides.pdf")
+    assert cnt == 2
+    with zipfile.ZipFile(io.BytesIO(zbytes), "r") as zf:
+        assert sorted(zf.namelist()) == ["slides_p001.png", "slides_p002.png"]
+
+    zj, cnt_j = export_pages_as_images_zip(raw, dpi=72, fmt="jpeg", page_indices=[1])
+    assert cnt_j == 1
+    with zipfile.ZipFile(io.BytesIO(zj), "r") as zf:
+        assert zf.namelist() == ["document_p002.jpg"]
+
+    with pytest.raises(ValueError):
+        export_pages_as_images_zip(b"")
+    with pytest.raises(ValueError):
+        export_pages_as_images_zip(raw, dpi=10)
+    with pytest.raises(ValueError):
+        export_pages_as_images_zip(raw, fmt="webp")
+
+
+
+def test_get_page_word_counts_totals_and_per_page():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import get_page_word_counts
+
+    d = pymupdf.open()
+    p1 = d.new_page()
+    p1.insert_text((30, 50), "One two three")
+    p2 = d.new_page()
+    p2.insert_text((30, 50), "Four five")
+    raw = d.tobytes()
+    d.close()
+
+    rep = get_page_word_counts(raw)
+    assert rep["page_count"] == 2
+    assert rep["total_words"] == 5
+    assert rep["pages"][0]["words"] == 3 and rep["pages"][1]["words"] == 2
+
+    with pytest.raises(ValueError):
+        get_page_word_counts(b"")
+    with pytest.raises(ValueError):
+        get_page_word_counts("bad")  # type: ignore[arg-type]
+
+
+
+def test_export_metadata_markdown_escapes_pipes_and_renders_table():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import export_metadata_markdown, update_metadata
+
+    d = pymupdf.open()
+    d.new_page()
+    raw = update_metadata(d.tobytes(), {"title": "Report | Q4", "author": "Ada"})
+    d.close()
+
+    md = export_metadata_markdown(raw)
+    assert "# PDF Metadata" in md
+    assert "| title | Report \\| Q4 |" in md
+    assert "| author | Ada |" in md
+
+    with pytest.raises(ValueError):
+        export_metadata_markdown(b"")
+    with pytest.raises(ValueError):
+        export_metadata_markdown("bad")  # type: ignore[arg-type]
+
+
+
+def test_find_scanned_or_blank_pages_partitions_cleanly():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import find_scanned_or_blank_pages
+
+    d = pymupdf.open()
+    p1 = d.new_page(width=200, height=200)
+    p1.insert_text((20, 40), "Real text")
+    p2 = d.new_page(width=200, height=200)
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 40), False)
+    pix.set_rect(pix.irect, (80, 120, 160))
+    p2.insert_image(pymupdf.Rect(20, 20, 120, 120), stream=pix.tobytes("png"))
+    d.new_page(width=200, height=200)
+    raw = d.tobytes()
+    d.close()
+
+    rep = find_scanned_or_blank_pages(raw)
+    assert rep["image_only"] == [2]
+    assert rep["blank"] == [3]
+    assert rep["total_textless"] == 2
+
+    with pytest.raises(ValueError):
+        find_scanned_or_blank_pages(b"")
+    with pytest.raises(ValueError):
+        find_scanned_or_blank_pages("bad")  # type: ignore[arg-type]
+
+
+
+def test_reorder_pages_by_list_reorders_and_subsets():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import reorder_pages_by_list
+
+    d = pymupdf.open()
+    for lbl in ("P1", "P2", "P3", "P4"):
+        pg = d.new_page()
+        pg.insert_text((30, 50), lbl)
+    raw = d.tobytes()
+    d.close()
+
+    reord = reorder_pages_by_list(raw, "4, 2-3, 1")
+    chk = pymupdf.open(stream=reord, filetype="pdf")
+    try:
+        assert [p.get_text().strip() for p in chk] == ["P4", "P2", "P3", "P1"]
+    finally:
+        chk.close()
+
+    sub = reorder_pages_by_list(raw, "3, 1")
+    chk2 = pymupdf.open(stream=sub, filetype="pdf")
+    try:
+        assert [p.get_text().strip() for p in chk2] == ["P3", "P1"]
+    finally:
+        chk2.close()
+
+    with pytest.raises(ValueError):
+        reorder_pages_by_list(b"", "1")
+    with pytest.raises(ValueError):
+        reorder_pages_by_list(raw, "99")
+
+
+
+def test_m21_automation_and_cli_subcommands(tmp_path, capsys):
+    import json
+    import pymupdf
+    from app.cli import main as cli_main
+    from app.core.automation import execute_tool, list_tools
+    from app.core.document_ops import update_metadata
+
+    d = pymupdf.open()
+    p1 = d.new_page()
+    p1.insert_text((30, 50), "Alpha snippet target here")
+    p2 = d.new_page()
+    p2.insert_text((30, 50), "Beta second page")
+    raw = update_metadata(d.tobytes(), {"title": "M21 Book", "author": "Ada"})
+    d.close()
+
+    src = tmp_path / "m21.pdf"
+    src.write_bytes(raw)
+
+    names = {t["name"] for t in list_tools()}
+    for expected in (
+        "pdf_new_template",
+        "pdf_search_snippets",
+        "pdf_pages_zip",
+        "pdf_page_words",
+        "pdf_meta_md",
+        "pdf_reorder_pages",
+    ):
+        assert expected in names
+
+    # Automation handlers
+    tpl_auto = tmp_path / "tpl_auto.pdf"
+    assert execute_tool("pdf_new_template", {"out_pdf": str(tpl_auto), "kind": "grid", "pages": 2})["pages"] == 2
+    assert execute_tool("pdf_search_snippets", {"pdf": str(src), "pattern": "snippet"})["count"] == 1
+
+    zip_auto = tmp_path / "pages_auto.zip"
+    assert execute_tool("pdf_pages_zip", {"pdf": str(src), "out_zip": str(zip_auto), "dpi": 72})["count"] == 2
+    assert execute_tool("pdf_page_words", {"pdf": str(src)})["total_words"] == 7
+    assert "| title | M21 Book |" in execute_tool("pdf_meta_md", {"pdf": str(src)})["markdown"]
+
+    ro_auto = tmp_path / "ro_auto.pdf"
+    assert execute_tool("pdf_reorder_pages", {"pdf": str(src), "sequence": "2, 1", "out_pdf": str(ro_auto)})["bytes"] > 0
+
+    # CLI subcommands
+    tpl_cli = tmp_path / "tpl_cli.pdf"
+    assert cli_main(["new-template", str(tpl_cli), "--kind", "lined", "--pages", "2"]) == 0
+    assert tpl_cli.exists()
+    capsys.readouterr()
+
+    assert cli_main(["search-snippets", str(src), "snippet", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["count"] == 1
+
+    zip_cli = tmp_path / "pages_cli.zip"
+    assert cli_main(["pages-zip", str(src), str(zip_cli), "--dpi", "72", "--fmt", "jpeg"]) == 0
+    assert "Wrote 2 page image(s)" in capsys.readouterr().out
+
+    assert cli_main(["page-words", str(src), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["total_words"] == 7
+
+    md_out = tmp_path / "meta.md"
+    assert cli_main(["meta-md", str(src), str(md_out)]) == 0
+    assert "| author | Ada |" in md_out.read_text(encoding="utf-8")
+
+    ro_cli = tmp_path / "ro_cli.pdf"
+    assert cli_main(["reorder-pages", str(src), "2, 1", str(ro_cli)]) == 0
+    assert ro_cli.exists()
+
+
+
+def test_page_box_resize_impose_form_io_guards_bug_193_to_197():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import (
+        export_form_data,
+        import_form_data,
+        impose_pages,
+        resize_pages,
+        set_page_box,
+    )
+
+    for bad in (b"", "not-bytes"):
+        with pytest.raises(ValueError):
+            set_page_box(bad, "CropBox", (0, 0, 100, 100))  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            resize_pages(bad, 200, 200)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            impose_pages(bad, "2up")  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            export_form_data(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            import_form_data(bad, b"{}")  # type: ignore[arg-type]
+
+    d = pymupdf.open()
+    d.new_page()
+    buf = bytearray(d.tobytes())
+    d.close()
+    assert isinstance(impose_pages(buf, "none"), bytes)
+
+
+
+def test_forms_redact_sigs_unlock_guards_bug_198_to_202():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import (
+        get_form_field_details,
+        inspect_digital_signatures,
+        reset_form_fields,
+        search_and_redact_pdf,
+        unlock_pdf,
+    )
+
+    for bad in (b"", "not-bytes"):
+        with pytest.raises(ValueError):
+            get_form_field_details(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            reset_form_fields(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            search_and_redact_pdf(bad, "x")  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            inspect_digital_signatures(bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            unlock_pdf(bad)  # type: ignore[arg-type]
+
+    d = pymupdf.open()
+    d.new_page()
+    buf = bytearray(d.tobytes())
+    d.close()
+
+    with pytest.raises(ValueError):
+        search_and_redact_pdf(buf, "[unclosed", is_regex=True)
+
+    out_r, cnt_r = reset_form_fields(buf)
+    assert cnt_r == 0 and isinstance(out_r, bytes)
+    out_s, cnt_s = search_and_redact_pdf(buf, "missing_token_xyz")
+    assert cnt_s == 0 and isinstance(out_s, bytes)
+
+
+
+def test_reverse_outline_order_keeps_children_under_parent():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import reverse_outline_order
+
+    d = pymupdf.open()
+    for _ in range(4):
+        d.new_page()
+    d.set_toc([[1, "Ch 1", 1], [2, "Sec 1.1", 2], [1, "Ch 2", 3], [2, "Sec 2.1", 4]])
+    raw = d.tobytes()
+    d.close()
+
+    out, grp_cnt = reverse_outline_order(raw)
+    assert grp_cnt == 2
+    chk = pymupdf.open(stream=out, filetype="pdf")
+    try:
+        toc = chk.get_toc(simple=True)
+        assert [t[1] for t in toc] == ["Ch 2", "Sec 2.1", "Ch 1", "Sec 1.1"]
+    finally:
+        chk.close()
+
+    with pytest.raises(ValueError):
+        reverse_outline_order(b"")
+
+
+
+def test_shift_outline_pages_clamps_to_bounds():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import shift_outline_pages
+
+    d = pymupdf.open()
+    for _ in range(5):
+        d.new_page()
+    d.set_toc([[1, "A", 1], [1, "B", 3], [1, "C", 5]])
+    raw = d.tobytes()
+    d.close()
+
+    out, cnt = shift_outline_pages(raw, 2)
+    assert cnt == 2  # A:1->3, B:3->5, C:5->5 (clamped)
+    chk = pymupdf.open(stream=out, filetype="pdf")
+    try:
+        assert [t[2] for t in chk.get_toc(simple=True)] == [3, 5, 5]
+    finally:
+        chk.close()
+
+    with pytest.raises(ValueError):
+        shift_outline_pages(b"", 1)
+    with pytest.raises(ValueError):
+        shift_outline_pages(raw, True)  # type: ignore[arg-type]
+
+
+
+def test_export_form_fields_json_schema():
+    import json
+    import pymupdf
+    import pytest
+    from app.core.document_ops import add_form_field, export_form_fields_json
+
+    d = pymupdf.open()
+    d.new_page()
+    raw = add_form_field(d.tobytes(), 0, "dropdown", "role", (30, 30, 180, 55), value="Admin", choices=["Admin", "User"])
+    d.close()
+
+    rows = json.loads(export_form_fields_json(raw))
+    assert len(rows) == 1
+    assert rows[0]["name"] == "role" and rows[0]["page"] == 1
+    assert rows[0]["choices"] == ["Admin", "User"]
+
+    with pytest.raises(ValueError):
+        export_form_fields_json(b"")
+    with pytest.raises(ValueError):
+        export_form_fields_json("bad")  # type: ignore[arg-type]
+
+
+
+def test_lock_form_fields_sets_read_only_without_flattening():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import add_form_field, get_form_field_details, lock_form_fields
+
+    d = pymupdf.open()
+    d.new_page()
+    raw = add_form_field(d.tobytes(), 0, "text", "signer", (30, 30, 180, 55), value="Ada")
+    d.close()
+
+    locked_pdf, count = lock_form_fields(raw)
+    assert count == 1
+    details = get_form_field_details(locked_pdf)
+    assert len(details) == 1 and details[0]["read_only"] is True and details[0]["value"] == "Ada"
+
+    # Second call is a no-op returning immutable bytes
+    buf = bytearray(locked_pdf)
+    same, count2 = lock_form_fields(buf)
+    assert count2 == 0 and isinstance(same, bytes)
+
+    with pytest.raises(ValueError):
+        lock_form_fields(b"")
+
+
+
+def test_extract_head_tail_pages_head_tail_and_clamping():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import extract_head_tail_pages
+
+    d = pymupdf.open()
+    for lbl in ("P1", "P2", "P3", "P4"):
+        pg = d.new_page()
+        pg.insert_text((30, 50), lbl)
+    raw = d.tobytes()
+    d.close()
+
+    head_b = extract_head_tail_pages(raw, 2, mode="head")
+    tail_b = extract_head_tail_pages(raw, 2, mode="tail")
+    dh = pymupdf.open(stream=head_b, filetype="pdf")
+    dt = pymupdf.open(stream=tail_b, filetype="pdf")
+    try:
+        assert [p.get_text().strip() for p in dh] == ["P1", "P2"]
+        assert [p.get_text().strip() for p in dt] == ["P3", "P4"]
+    finally:
+        dt.close()
+        dh.close()
+
+    with pytest.raises(ValueError):
+        extract_head_tail_pages(b"", 1)
+    with pytest.raises(ValueError):
+        extract_head_tail_pages(raw, 0)
+    with pytest.raises(ValueError):
+        extract_head_tail_pages(raw, 1, mode="mid")
+    with pytest.raises(ValueError):
+        extract_head_tail_pages(raw, True)  # type: ignore[arg-type]
+
+
+
+def test_audit_text_density_flags_sparse_pages():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import audit_text_density
+
+    d = pymupdf.open()
+    p1 = d.new_page()
+    p1.insert_text((30, 50), "A" * 60)
+    p1.insert_text((30, 70), "B" * 60)
+    p2 = d.new_page()
+    p2.insert_text((30, 50), "Short")
+    raw = d.tobytes()
+    d.close()
+
+    rep = audit_text_density(raw, low_char_threshold=50)
+    assert rep["page_count"] == 2
+    assert rep["low_density_pages"] == [2]
+    assert rep["avg_chars_per_page"] > 50
+
+    with pytest.raises(ValueError):
+        audit_text_density(b"")
+    with pytest.raises(ValueError):
+        audit_text_density(raw, low_char_threshold=-1)
+    with pytest.raises(ValueError):
+        audit_text_density(raw, low_char_threshold=True)  # type: ignore[arg-type]
+
+
+
+def test_strip_pdf_javascript_removes_catalog_actions():
+    import pymupdf
+    import pytest
+    from app.core.document_ops import strip_pdf_javascript
+
+    d = pymupdf.open()
+    d.new_page()
+    clean_raw = d.tobytes()
+    d.close()
+
+    # Clean doc returns immutable bytes and 0
+    buf = bytearray(clean_raw)
+    out0, cnt0 = strip_pdf_javascript(buf)
+    assert cnt0 == 0 and isinstance(out0, bytes)
+
+    # Inject /OpenAction /JS dictionary into catalog
+    d2 = pymupdf.open(stream=clean_raw, filetype="pdf")
+    cat = d2.pdf_catalog()
+    d2.xref_set_key(cat, "OpenAction", "<</S /JavaScript /JS (app.alert(1))>>")
+    js_raw = d2.tobytes()
+    d2.close()
+
+    stripped, cnt = strip_pdf_javascript(js_raw)
+    assert cnt >= 1
+    d3 = pymupdf.open(stream=stripped, filetype="pdf")
+    try:
+        kind, _ = d3.xref_get_key(d3.pdf_catalog(), "OpenAction")
+        assert kind == "null"
+    finally:
+        d3.close()
+
+    with pytest.raises(ValueError):
+        strip_pdf_javascript(b"")
+
+
+
+def test_m22_automation_and_cli_subcommands(tmp_path, capsys):
+    import json
+    import pymupdf
+    from app.cli import main as cli_main
+    from app.core.automation import execute_tool, list_tools
+    from app.core.document_ops import add_form_field
+
+    d = pymupdf.open()
+    for i in range(4):
+        pg = d.new_page()
+        pg.insert_text((30, 50), f"Page {i + 1} content")
+    d.set_toc([[1, "One", 1], [1, "Two", 2]])
+    raw = add_form_field(d.tobytes(), 0, "text", "username", (30, 80, 180, 105), value="grace")
+    d.close()
+
+    d2 = pymupdf.open(stream=raw, filetype="pdf")
+    d2.xref_set_key(d2.pdf_catalog(), "OpenAction", "<</S /JavaScript /JS (app.beep())>>")
+    src = tmp_path / "m22.pdf"
+    src.write_bytes(d2.tobytes())
+    d2.close()
+
+    names = {t["name"] for t in list_tools()}
+    for expected in (
+        "pdf_shift_toc",
+        "pdf_forms_schema",
+        "pdf_lock_forms",
+        "pdf_head_tail",
+        "pdf_text_density",
+        "pdf_strip_js",
+    ):
+        assert expected in names
+
+    # Automation handlers
+    st_auto = tmp_path / "st_auto.pdf"
+    assert execute_tool("pdf_shift_toc", {"pdf": str(src), "offset": 2, "out_pdf": str(st_auto)})["shifted"] == 2
+    assert execute_tool("pdf_forms_schema", {"pdf": str(src)})["count"] == 1
+
+    lf_auto = tmp_path / "lf_auto.pdf"
+    assert execute_tool("pdf_lock_forms", {"pdf": str(src), "out_pdf": str(lf_auto)})["locked"] == 1
+
+    ht_auto = tmp_path / "ht_auto.pdf"
+    assert execute_tool("pdf_head_tail", {"pdf": str(src), "count": 2, "mode": "tail", "out_pdf": str(ht_auto)})["bytes"] > 0
+    assert execute_tool("pdf_text_density", {"pdf": str(src), "threshold": 50})["page_count"] == 4
+
+    sj_auto = tmp_path / "sj_auto.pdf"
+    assert execute_tool("pdf_strip_js", {"pdf": str(src), "out_pdf": str(sj_auto)})["removed"] >= 1
+
+    # CLI subcommands
+    st_cli = tmp_path / "st_cli.pdf"
+    assert cli_main(["shift-toc", str(src), "1", str(st_cli)]) == 0
+    assert "Shifted 2 bookmark(s)" in capsys.readouterr().out
+
+    schema_out = tmp_path / "schema.json"
+    assert cli_main(["forms-schema", str(src), str(schema_out)]) == 0
+    assert json.loads(schema_out.read_text(encoding="utf-8"))[0]["name"] == "username"
+
+    lf_cli = tmp_path / "lf_cli.pdf"
+    assert cli_main(["lock-forms", str(src), str(lf_cli)]) == 0
+    assert "Locked 1 field(s)" in capsys.readouterr().out
+
+    ht_cli = tmp_path / "ht_cli.pdf"
+    assert cli_main(["head-tail", str(src), "2", str(ht_cli), "--mode", "head"]) == 0
+    assert ht_cli.exists()
+    capsys.readouterr()
+
+    assert cli_main(["text-density", str(src), "--threshold", "50", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["page_count"] == 4
+
+    sj_cli = tmp_path / "sj_cli.pdf"
+    assert cli_main(["strip-js", str(src), str(sj_cli)]) == 0
+    assert "Stripped" in capsys.readouterr().out

@@ -3350,6 +3350,26 @@ class MainWindow(QMainWindow):
             ("Classify Color / B&W Pages", "Document", self.classify_page_colors_action),
             ("Normalize Bookmarks Hierarchy", "Outline", self.normalize_outline_action),
             ("Export Pages (JSONL)...", "Export", self.export_pages_jsonl_action),
+            ("Find Duplicate Pages", "Pages", self.find_duplicate_pages_action),
+            ("Remove Duplicate Pages", "Pages", self.remove_duplicate_pages_action),
+            ("Export Summary (Markdown)...", "Export", self.export_summary_markdown_action),
+            ("Export Links (HTML)...", "Export", self.export_links_html_action),
+            ("Count Pattern Matches...", "Search", self.count_pattern_matches_action),
+            ("Split Odd / Even PDFs...", "Split", self.split_odd_even_action),
+            ("Export Bookmarks (CSV)...", "Export", self.export_toc_csv_action),
+            ("Audit Page Sizes (Bytes)", "Document", self.audit_page_sizes_action),
+            ("Crop Pages by Percent...", "Pages", self.crop_pages_by_percent_action),
+            ("Audit Page Labels", "Pages", self.audit_page_labels_action),
+            ("New Template PDF...", "Pages", self.new_template_pdf_action),
+            ("Search Snippets...", "Search", self.search_snippets_action),
+            ("Export Pages as Images (ZIP)...", "Export", self.export_pages_images_zip_action),
+            ("Reorder Pages by Sequence...", "Pages", self.reorder_pages_action),
+            ("Export Metadata (Markdown)...", "Export", self.export_metadata_markdown_action),
+            ("Lock All Form Fields", "Forms", self.lock_form_fields_action),
+            ("Strip JavaScript Actions", "Security", self.strip_javascript_action),
+            ("Shift Bookmark Pages...", "Outline", self.shift_outline_pages_action),
+            ("Extract First / Last N Pages...", "Pages", self.extract_head_tail_action),
+            ("Export Form Schema (JSON)...", "Forms", self.export_form_schema_json_action),
             ("Run Local OCR (Tesseract)", "OCR", self.run_local_ocr),
             ("Calibrated Measurements...", "Tools", self.open_measurements_dialog),
             ("Optimize / Compress PDF...", "Save", self.open_optimize_dialog),
@@ -4098,6 +4118,396 @@ class MainWindow(QMainWindow):
     def open_measurements_dialog(self) -> None:
         dlg = MeasurementsDialog(parent=self)
         dlg.exec()
+
+    def find_duplicate_pages_action(self) -> None:
+        from app.core.document_ops import find_duplicate_pages
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Find Duplicate Pages", "Please open a PDF document first.")
+            return
+        groups = find_duplicate_pages(tab.engine.build_final_pdf_bytes())
+        if not groups:
+            QMessageBox.information(self, "Duplicate Pages", "No duplicate pages detected.")
+            self.status_bar.showMessage("No duplicate pages found")
+            return
+        summary = "\n".join(f"• Pages {', '.join(str(p) for p in grp)}" for grp in groups)
+        QMessageBox.information(self, "Duplicate Pages", f"Duplicate page group(s):\n{summary}")
+        self.status_bar.showMessage(f"Found {len(groups)} duplicate page group(s)")
+
+    def remove_duplicate_pages_action(self) -> None:
+        from app.core.document_ops import remove_duplicate_pages
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Remove Duplicate Pages", "Please open a PDF document first.")
+            return
+        new_bytes, removed = remove_duplicate_pages(tab.engine.build_final_pdf_bytes())
+        if removed == 0:
+            self.status_bar.showMessage("No duplicate pages to remove")
+            return
+        self._replace_tab_document(tab, new_bytes)
+        self.status_bar.showMessage(f"Removed {removed} duplicate page(s)")
+
+    def export_summary_markdown_action(self) -> None:
+        from app.core.document_ops import export_summary_markdown
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Export Summary", "Please open a PDF document first.")
+            return
+        stem = self._document_stem(tab.engine.name)
+        out_path, _ = QFileDialog.getSaveFileName(
+            self, "Export Summary Markdown", f"{stem}_summary.md", "Markdown Files (*.md)"
+        )
+        if not out_path:
+            return
+        md = export_summary_markdown(tab.engine.build_final_pdf_bytes(), name=tab.engine.name or f"{stem}.pdf")
+        try:
+            write_bytes_atomic(out_path, md.encode("utf-8"))
+        except OSError as err:
+            QMessageBox.warning(self, "Export Summary", f"Could not save summary:\n{err}")
+            return
+        self.status_bar.showMessage(f"Exported summary Markdown to {out_path}")
+
+    def export_links_html_action(self) -> None:
+        from app.core.document_ops import export_links_html
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Export Links (HTML)", "Please open a PDF document first.")
+            return
+        stem = self._document_stem(tab.engine.name)
+        out_path, _ = QFileDialog.getSaveFileName(
+            self, "Export Links HTML", f"{stem}_links.html", "HTML Files (*.html)"
+        )
+        if not out_path:
+            return
+        html_txt = export_links_html(tab.engine.build_final_pdf_bytes())
+        try:
+            write_bytes_atomic(out_path, html_txt.encode("utf-8"))
+        except OSError as err:
+            QMessageBox.warning(self, "Export Links (HTML)", f"Could not save HTML:\n{err}")
+            return
+        self.status_bar.showMessage(f"Exported links HTML to {out_path}")
+
+    def count_pattern_matches_action(self) -> None:
+        from app.core.document_ops import count_matches_per_page
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Count Pattern Matches", "Please open a PDF document first.")
+            return
+        pattern, ok = QInputDialog.getText(self, "Count Pattern Matches", "Search text:")
+        if not ok or not pattern.strip():
+            return
+        rep = count_matches_per_page(tab.engine.build_final_pdf_bytes(), pattern.strip())
+        if rep["total"] == 0:
+            QMessageBox.information(self, "Match Count", f"No matches found for {pattern.strip()!r}.")
+            self.status_bar.showMessage(f"0 matches for {pattern.strip()!r}")
+            return
+        detail = "\n".join(f"• Page {r['page']}: {r['count']}" for r in rep["pages"])
+        QMessageBox.information(
+            self,
+            "Match Count",
+            f"Found {rep['total']} match(es) for {pattern.strip()!r}:\n{detail}",
+        )
+        self.status_bar.showMessage(f"{rep['total']} match(es) across {len(rep['pages'])} page(s)")
+
+    def split_odd_even_action(self) -> None:
+        from app.core.document_ops import split_pdf_odd_even
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Split Odd / Even", "Please open a PDF document first.")
+            return
+        out_dir = QFileDialog.getExistingDirectory(self, "Select Output Folder for Odd / Even PDFs")
+        if not out_dir:
+            return
+        stem = self._document_stem(tab.engine.name)
+        try:
+            odd_b, even_b = split_pdf_odd_even(tab.engine.build_final_pdf_bytes())
+            os.makedirs(out_dir, exist_ok=True)
+            write_bytes_atomic(os.path.join(out_dir, f"{stem}_odd.pdf"), odd_b)
+            count = 1
+            if even_b is not None:
+                write_bytes_atomic(os.path.join(out_dir, f"{stem}_even.pdf"), even_b)
+                count = 2
+        except Exception as err:
+            QMessageBox.warning(self, "Split Odd / Even", f"Could not split PDF:\n{err}")
+            return
+        self.status_bar.showMessage(f"Saved {count} odd/even PDF(s) to {out_dir}")
+
+    def export_toc_csv_action(self) -> None:
+        from app.core.document_ops import export_toc_csv
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Export Bookmarks (CSV)", "Please open a PDF document first.")
+            return
+        stem = self._document_stem(tab.engine.name)
+        out_path, _ = QFileDialog.getSaveFileName(
+            self, "Export Bookmarks CSV", f"{stem}_bookmarks.csv", "CSV Files (*.csv)"
+        )
+        if not out_path:
+            return
+        csv_txt = export_toc_csv(tab.engine.build_final_pdf_bytes())
+        try:
+            write_bytes_atomic(out_path, csv_txt.encode("utf-8"))
+        except OSError as err:
+            QMessageBox.warning(self, "Export Bookmarks (CSV)", f"Could not save CSV:\n{err}")
+            return
+        self.status_bar.showMessage(f"Exported bookmarks CSV to {out_path}")
+
+    def audit_page_sizes_action(self) -> None:
+        from app.core.document_ops import audit_page_sizes_bytes
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Audit Page Sizes", "Please open a PDF document first.")
+            return
+        rep = audit_page_sizes_bytes(tab.engine.build_final_pdf_bytes())
+        top = sorted(rep["pages"], key=lambda r: r["content_bytes"], reverse=True)[:5]
+        lines = "\n".join(
+            f"• Page {r['page']}: {r['content_bytes']} B stream, {r['image_count']} image(s)"
+            for r in top
+        )
+        QMessageBox.information(
+            self,
+            "Page Content Sizes",
+            f"Total pages: {rep['page_count']}\n"
+            f"Total stream bytes: {rep['total_content_bytes']} B\n"
+            f"Heaviest page: {rep['heaviest_page']}\n\nTop pages:\n{lines}",
+        )
+        self.status_bar.showMessage(f"Heaviest page: {rep['heaviest_page']} ({rep['total_content_bytes']} B total)")
+
+    def crop_pages_by_percent_action(self) -> None:
+        from app.core.document_ops import crop_pages_by_percent
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Crop Pages by Percent", "Please open a PDF document first.")
+            return
+        pct, ok = QInputDialog.getDouble(
+            self, "Crop Pages by Percent", "Uniform margin crop (% per side, 0–40):", 5.0, 0.0, 40.0, 1
+        )
+        if not ok or pct <= 0.0:
+            return
+        tab.commit_any_active_editor()
+        new_bytes = crop_pages_by_percent(
+            tab.engine.build_final_pdf_bytes(),
+            left_pct=pct,
+            top_pct=pct,
+            right_pct=pct,
+            bottom_pct=pct,
+        )
+        self._replace_tab_document(tab, new_bytes)
+        self.status_bar.showMessage(f"Cropped all pages by {pct:.1f}% per side")
+
+    def audit_page_labels_action(self) -> None:
+        from app.core.document_ops import audit_page_labels
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Audit Page Labels", "Please open a PDF document first.")
+            return
+        rep = audit_page_labels(tab.engine.build_final_pdf_bytes())
+        if rep["healthy"]:
+            msg = f"All {rep['page_count']} page label(s) are unique ({rep['rule_count']} rule(s))."
+        else:
+            dup_lines = "\n".join(f"• {lbl!r}: pages {pgs}" for lbl, pgs in rep["duplicates"].items())
+            msg = f"Found {len(rep['duplicates'])} duplicate label(s):\n{dup_lines}"
+        QMessageBox.information(self, "Page Labels Audit", msg)
+        self.status_bar.showMessage(
+            "Page labels audit: OK" if rep["healthy"] else f"Page labels audit: {len(rep['duplicates'])} duplicate(s)"
+        )
+
+    def new_template_pdf_action(self) -> None:
+        from app.core.document_ops import create_template_pdf
+
+        kind, ok = QInputDialog.getItem(
+            self, "New Template PDF", "Template style:", ["blank", "lined", "grid"], 1, False
+        )
+        if not ok or not kind:
+            return
+        pages, ok_p = QInputDialog.getInt(self, "New Template PDF", "Number of pages:", 1, 1, 100)
+        if not ok_p:
+            return
+        raw = create_template_pdf(kind=kind, pages=int(pages), preset="A4")
+        self.open_pdf_bytes(raw, f"{kind}_template.pdf")
+        self.status_bar.showMessage(f"Created {pages}-page {kind} template PDF")
+
+    def search_snippets_action(self) -> None:
+        from app.core.document_ops import search_text_snippets
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Search Snippets", "Please open a PDF document first.")
+            return
+        pattern, ok = QInputDialog.getText(self, "Search Snippets", "Search text:")
+        if not ok or not pattern.strip():
+            return
+        hits = search_text_snippets(tab.engine.build_final_pdf_bytes(), pattern.strip(), max_hits=20)
+        if not hits:
+            QMessageBox.information(self, "Search Snippets", f"No matches found for {pattern.strip()!r}.")
+            self.status_bar.showMessage(f"0 snippets for {pattern.strip()!r}")
+            return
+        lines = "\n".join(f"• p.{h['page']}: {h['context']}" for h in hits[:10])
+        QMessageBox.information(self, "Search Snippets", f"Found {len(hits)} snippet(s):\n{lines}")
+        self.status_bar.showMessage(f"Found {len(hits)} snippet(s) for {pattern.strip()!r}")
+
+    def export_pages_images_zip_action(self) -> None:
+        from app.core.document_ops import export_pages_as_images_zip
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Export Pages (ZIP)", "Please open a PDF document first.")
+            return
+        stem = self._document_stem(tab.engine.name)
+        out_path, _ = QFileDialog.getSaveFileName(
+            self, "Export Pages as Images ZIP", f"{stem}_pages.zip", "ZIP Archives (*.zip)"
+        )
+        if not out_path:
+            return
+        try:
+            zbytes, cnt = export_pages_as_images_zip(tab.engine.build_final_pdf_bytes(), base_name=stem)
+            write_bytes_atomic(out_path, zbytes)
+        except Exception as err:
+            QMessageBox.warning(self, "Export Pages (ZIP)", f"Could not export ZIP:\n{err}")
+            return
+        self.status_bar.showMessage(f"Exported {cnt} page image(s) to {out_path}")
+
+    def reorder_pages_action(self) -> None:
+        from app.core.document_ops import reorder_pages_by_list
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Reorder Pages", "Please open a PDF document first.")
+            return
+        seq, ok = QInputDialog.getText(
+            self, "Reorder Pages", "Enter 1-based page sequence/ranges (e.g. '3, 1, 2'):"
+        )
+        if not ok or not seq.strip():
+            return
+        tab.commit_any_active_editor()
+        try:
+            new_bytes = reorder_pages_by_list(tab.engine.build_final_pdf_bytes(), seq.strip())
+        except ValueError as err:
+            QMessageBox.warning(self, "Reorder Pages", str(err))
+            return
+        self._replace_tab_document(tab, new_bytes)
+        self.status_bar.showMessage(f"Reordered pages ({seq.strip()})")
+
+    def export_metadata_markdown_action(self) -> None:
+        from app.core.document_ops import export_metadata_markdown
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Export Metadata (Markdown)", "Please open a PDF document first.")
+            return
+        stem = self._document_stem(tab.engine.name)
+        out_path, _ = QFileDialog.getSaveFileName(
+            self, "Export Metadata Markdown", f"{stem}_metadata.md", "Markdown Files (*.md)"
+        )
+        if not out_path:
+            return
+        md = export_metadata_markdown(tab.engine.build_final_pdf_bytes())
+        try:
+            write_bytes_atomic(out_path, md.encode("utf-8"))
+        except OSError as err:
+            QMessageBox.warning(self, "Export Metadata (Markdown)", f"Could not save Markdown:\n{err}")
+            return
+        self.status_bar.showMessage(f"Exported metadata Markdown to {out_path}")
+
+    def lock_form_fields_action(self) -> None:
+        from app.core.document_ops import lock_form_fields
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Lock Form Fields", "Please open a PDF document first.")
+            return
+        new_bytes, cnt = lock_form_fields(tab.engine.build_final_pdf_bytes())
+        if cnt == 0:
+            self.status_bar.showMessage("No unlocked form fields found")
+            return
+        self._replace_tab_document(tab, new_bytes)
+        self.status_bar.showMessage(f"Locked {cnt} form field(s) read-only")
+
+    def strip_javascript_action(self) -> None:
+        from app.core.document_ops import strip_pdf_javascript
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Strip JavaScript", "Please open a PDF document first.")
+            return
+        new_bytes, cnt = strip_pdf_javascript(tab.engine.build_final_pdf_bytes())
+        if cnt == 0:
+            self.status_bar.showMessage("No JavaScript/OpenAction entries found")
+            return
+        self._replace_tab_document(tab, new_bytes)
+        self.status_bar.showMessage(f"Stripped {cnt} JavaScript/action key(s)")
+
+    def shift_outline_pages_action(self) -> None:
+        from app.core.document_ops import shift_outline_pages
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Shift Bookmark Pages", "Please open a PDF document first.")
+            return
+        offset, ok = QInputDialog.getInt(
+            self, "Shift Bookmark Pages", "Signed page offset (e.g. +2 or -1):", 1, -10000, 10000
+        )
+        if not ok or offset == 0:
+            return
+        new_bytes, shifted = shift_outline_pages(tab.engine.build_final_pdf_bytes(), int(offset))
+        if shifted == 0:
+            self.status_bar.showMessage("No bookmarks shifted")
+            return
+        self._replace_tab_document(tab, new_bytes)
+        self.status_bar.showMessage(f"Shifted {shifted} bookmark(s) by {offset:+d}")
+
+    def extract_head_tail_action(self) -> None:
+        from app.core.document_ops import extract_head_tail_pages
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Extract Head / Tail", "Please open a PDF document first.")
+            return
+        mode, ok_m = QInputDialog.getItem(
+            self, "Extract First / Last N Pages", "Extract from:", ["head", "tail"], 0, False
+        )
+        if not ok_m or not mode:
+            return
+        count, ok_c = QInputDialog.getInt(
+            self, "Extract First / Last N Pages", "Number of pages:", 1, 1, max(1, tab.engine.page_count)
+        )
+        if not ok_c:
+            return
+        new_bytes = extract_head_tail_pages(tab.engine.build_final_pdf_bytes(), int(count), mode=mode)
+        stem = self._document_stem(tab.engine.name)
+        self.open_pdf_bytes(new_bytes, f"{stem}_{mode}_{count}.pdf")
+        self.status_bar.showMessage(f"Extracted {mode} {count} page(s) to new tab")
+
+    def export_form_schema_json_action(self) -> None:
+        from app.core.document_ops import export_form_fields_json
+
+        tab = self.current_tab()
+        if not tab:
+            QMessageBox.information(self, "Export Form Schema", "Please open a PDF document first.")
+            return
+        stem = self._document_stem(tab.engine.name)
+        out_path, _ = QFileDialog.getSaveFileName(
+            self, "Export Form Schema JSON", f"{stem}_form_schema.json", "JSON Files (*.json)"
+        )
+        if not out_path:
+            return
+        js_txt = export_form_fields_json(tab.engine.build_final_pdf_bytes())
+        try:
+            write_bytes_atomic(out_path, js_txt.encode("utf-8"))
+        except OSError as err:
+            QMessageBox.warning(self, "Export Form Schema", f"Could not save JSON:\n{err}")
+            return
+        self.status_bar.showMessage(f"Exported form schema JSON to {out_path}")
 
     def run_local_ocr(self) -> None:
         tab = self.current_tab()

@@ -17,8 +17,11 @@ from app.core.document_ops import (
     apply_watermark,
     audit_form_fields,
     audit_image_dpis,
+    audit_page_labels,
+    audit_page_sizes_bytes,
     audit_pdf_fonts,
     audit_pdf_outline,
+    audit_text_density,
     auto_generate_toc,
     build_contact_sheet_pdf,
     burst_pdf_pages,
@@ -28,7 +31,10 @@ from app.core.document_ops import (
     compute_keyword_counts,
     compute_pdf_fingerprint,
     convert_pdf_grayscale,
+    count_matches_per_page,
+    create_template_pdf,
     crop_pages,
+    crop_pages_by_percent,
     delete_pages_by_range,
     detect_blank_pages,
     detect_image_only_pages,
@@ -37,20 +43,30 @@ from app.core.document_ops import (
     export_annotations_summary,
     export_form_data,
     export_form_summary_csv,
+    export_form_fields_json,
     export_full_audit_report,
     export_images_zip,
+    export_links_html,
     export_links_report,
     export_metadata_json,
+    export_metadata_markdown,
     export_page_image,
     export_page_range_text,
     export_page_tables_csv,
+    export_pages_as_images_zip,
     export_pages_jsonl,
+    export_summary_markdown,
+    export_text_blocks_json,
     export_text_markdown,
+    export_toc_csv,
     export_toc_html,
     export_toc_json,
     export_toc_markdown,
     extract_clean_text,
+    extract_head_tail_pages,
+    extract_page_text,
     extract_pdf_pages,
+    find_duplicate_pages,
     find_missing_required_fields,
     find_pages_matching,
     flatten_pdf_all,
@@ -68,6 +84,7 @@ from app.core.document_ops import (
     get_page_dimensions_report,
     get_page_labels,
     get_page_label_rules,
+    get_page_word_counts,
     images_to_pdf,
     import_form_data,
     impose_pages,
@@ -78,6 +95,7 @@ from app.core.document_ops import (
     list_attachments,
     list_embedded_images,
     list_links,
+    lock_form_fields,
     merge_pdfs,
     normalize_outline_hierarchy,
     normalize_page_sizes,
@@ -85,6 +103,8 @@ from app.core.document_ops import (
     parse_page_ranges,
     organize_pages,
     remove_blank_pages,
+    remove_duplicate_pages,
+    reorder_pages_by_list,
     reset_form_fields,
     resize_pages,
     reverse_pdf_pages,
@@ -92,12 +112,16 @@ from app.core.document_ops import (
     run_pdf_preflight,
     sanitize_pdf,
     search_and_redact_pdf,
+    search_text_snippets,
+    shift_outline_pages,
     set_page_box,
     set_page_labels,
     split_pdf_by_ranges,
     split_pdf_into_n_parts,
+    split_pdf_odd_even,
     stamp_pages_text,
     strip_pdf_annotations,
+    strip_pdf_javascript,
     strip_pdf_links,
     strip_pdf_metadata,
     strip_pdf_outline,
@@ -579,6 +603,118 @@ def build_parser() -> argparse.ArgumentParser:
     p_rln.add_argument("out_pdf")
     p_rln.add_argument("--page", type=int, default=1)
     p_rln.add_argument("link_idx", type=int)
+
+    p_lkh = sub.add_parser("links-html", help="Export hyperlinks as sanitized HTML markup")
+    p_lkh.add_argument("pdf")
+    p_lkh.add_argument("out_html", nargs="?")
+
+    p_fdp = sub.add_parser("find-dups", help="Detect identical/duplicate pages")
+    p_fdp.add_argument("pdf")
+    p_fdp.add_argument("--json", action="store_true")
+
+    p_rdp = sub.add_parser("remove-dups", help="Remove duplicate pages keeping first occurrence")
+    p_rdp.add_argument("pdf")
+    p_rdp.add_argument("out_pdf")
+
+    p_ptx = sub.add_parser("page-text", help="Extract healed text for a single 1-based page number")
+    p_ptx.add_argument("pdf")
+    p_ptx.add_argument("page", type=int)
+
+    p_cmp_m = sub.add_parser("count-matches", help="Count text or regex matches per page")
+    p_cmp_m.add_argument("pdf")
+    p_cmp_m.add_argument("pattern")
+    p_cmp_m.add_argument("--regex", action="store_true")
+    p_cmp_m.add_argument("--case", action="store_true")
+    p_cmp_m.add_argument("--json", action="store_true")
+
+    p_smd = sub.add_parser("summary-md", help="Export concise Markdown summary card for a PDF")
+    p_smd.add_argument("pdf")
+    p_smd.add_argument("out_md", nargs="?")
+
+    p_soe = sub.add_parser("split-odd-even", help="Split PDF into odd-page and even-page PDFs")
+    p_soe.add_argument("pdf")
+    p_soe.add_argument("out_dir")
+
+    p_cpp = sub.add_parser("crop-percent", help="Crop margins by percentage (0..40) per side")
+    p_cpp.add_argument("pdf")
+    p_cpp.add_argument("out_pdf")
+    p_cpp.add_argument("--percent", type=float, default=5.0)
+
+    p_tcs = sub.add_parser("toc-csv", help="Export bookmarks/outline entries as CSV")
+    p_tcs.add_argument("pdf")
+    p_tcs.add_argument("out_csv", nargs="?")
+
+    p_pby = sub.add_parser("page-bytes", help="Audit per-page content stream sizes and image counts")
+    p_pby.add_argument("pdf")
+    p_pby.add_argument("--json", action="store_true")
+
+    p_blj = sub.add_parser("blocks-json", help="Export per-page healed text blocks with bboxes as JSON")
+    p_blj.add_argument("pdf")
+    p_blj.add_argument("out_json", nargs="?")
+
+    p_alb = sub.add_parser("audit-labels", help="Audit logical page labels for duplicates")
+    p_alb.add_argument("pdf")
+    p_alb.add_argument("--json", action="store_true")
+
+    p_ntp = sub.add_parser("new-template", help="Generate blank, lined, or grid template PDF")
+    p_ntp.add_argument("out_pdf")
+    p_ntp.add_argument("--kind", choices=["blank", "lined", "grid"], default="blank")
+    p_ntp.add_argument("--pages", type=int, default=1)
+    p_ntp.add_argument("--preset", choices=list(PAGE_SIZE_PRESETS.keys()), default="A4")
+
+    p_snp = sub.add_parser("search-snippets", help="Search text/regex and emit context snippets")
+    p_snp.add_argument("pdf")
+    p_snp.add_argument("pattern")
+    p_snp.add_argument("--regex", action="store_true")
+    p_snp.add_argument("--case", action="store_true")
+    p_snp.add_argument("--json", action="store_true")
+
+    p_pzp = sub.add_parser("pages-zip", help="Render PDF pages as PNG/JPEG images in a ZIP archive")
+    p_pzp.add_argument("pdf")
+    p_pzp.add_argument("out_zip")
+    p_pzp.add_argument("--dpi", type=int, default=120)
+    p_pzp.add_argument("--fmt", choices=["png", "jpeg", "jpg"], default="png")
+
+    p_pwd = sub.add_parser("page-words", help="Compute per-page word, char, and line counts")
+    p_pwd.add_argument("pdf")
+    p_pwd.add_argument("--json", action="store_true")
+
+    p_mmd = sub.add_parser("meta-md", help="Export PDF metadata pairs as a Markdown table")
+    p_mmd.add_argument("pdf")
+    p_mmd.add_argument("out_md", nargs="?")
+
+    p_rop = sub.add_parser("reorder-pages", help="Reorder/subset pages from a 1-based sequence")
+    p_rop.add_argument("pdf")
+    p_rop.add_argument("sequence")
+    p_rop.add_argument("out_pdf")
+
+    p_stc = sub.add_parser("shift-toc", help="Shift bookmark target page numbers by a signed offset")
+    p_stc.add_argument("pdf")
+    p_stc.add_argument("offset", type=int)
+    p_stc.add_argument("out_pdf")
+
+    p_fsc = sub.add_parser("forms-schema", help="Export interactive form widget schema as JSON")
+    p_fsc.add_argument("pdf")
+    p_fsc.add_argument("out_json", nargs="?")
+
+    p_lfm = sub.add_parser("lock-forms", help="Mark all interactive form widgets read-only")
+    p_lfm.add_argument("pdf")
+    p_lfm.add_argument("out_pdf")
+
+    p_htl = sub.add_parser("head-tail", help="Extract first N ('head') or last N ('tail') pages")
+    p_htl.add_argument("pdf")
+    p_htl.add_argument("count", type=int)
+    p_htl.add_argument("out_pdf")
+    p_htl.add_argument("--mode", choices=["head", "tail"], default="head")
+
+    p_tds = sub.add_parser("text-density", help="Audit chars per page and sparse pages")
+    p_tds.add_argument("pdf")
+    p_tds.add_argument("--threshold", type=int, default=50)
+    p_tds.add_argument("--json", action="store_true")
+
+    p_sjs = sub.add_parser("strip-js", help="Strip /JavaScript, /JS, /OpenAction, and /AA keys")
+    p_sjs.add_argument("pdf")
+    p_sjs.add_argument("out_pdf")
 
     return parser
 
@@ -1218,6 +1354,173 @@ def main(argv: list[str] | None = None) -> int:
         out = remove_link(_read_bytes(args.pdf), args.page - 1, args.link_idx)
         write_bytes_atomic(args.out_pdf, out)
         print("Removed link annotation")
+        return 0
+
+    if cmd == "links-html":
+        html_txt = export_links_html(_read_bytes(args.pdf))
+        if args.out_html:
+            write_bytes_atomic(args.out_html, html_txt.encode("utf-8"))
+        else:
+            print(html_txt, end="")
+        return 0
+
+    if cmd == "find-dups":
+        groups = find_duplicate_pages(_read_bytes(args.pdf))
+        print(json.dumps({"group_count": len(groups), "groups": groups}, indent=2) if args.json else f"{len(groups)} group(s)")
+        return 0
+
+    if cmd == "remove-dups":
+        out, removed = remove_duplicate_pages(_read_bytes(args.pdf))
+        write_bytes_atomic(args.out_pdf, out)
+        print(f"Removed {removed} duplicate page(s)")
+        return 0
+
+    if cmd == "page-text":
+        print(extract_page_text(_read_bytes(args.pdf), args.page))
+        return 0
+
+    if cmd == "count-matches":
+        rep = count_matches_per_page(
+            _read_bytes(args.pdf), args.pattern, is_regex=args.regex, case_sensitive=args.case
+        )
+        print(json.dumps(rep, indent=2) if args.json else f"total={rep['total']} pages={len(rep['pages'])}")
+        return 0
+
+    if cmd == "summary-md":
+        md_txt = export_summary_markdown(_read_bytes(args.pdf), name=os.path.basename(args.pdf))
+        if args.out_md:
+            write_bytes_atomic(args.out_md, md_txt.encode("utf-8"))
+        else:
+            print(md_txt, end="")
+        return 0
+
+    if cmd == "split-odd-even":
+        stem = os.path.splitext(os.path.basename(args.pdf))[0] or "document"
+        odd_b, even_b = split_pdf_odd_even(_read_bytes(args.pdf))
+        os.makedirs(args.out_dir, exist_ok=True)
+        write_bytes_atomic(os.path.join(args.out_dir, f"{stem}_odd.pdf"), odd_b)
+        cnt = 1
+        if even_b is not None:
+            write_bytes_atomic(os.path.join(args.out_dir, f"{stem}_even.pdf"), even_b)
+            cnt = 2
+        print(f"Wrote {cnt} file(s)")
+        return 0
+
+    if cmd == "crop-percent":
+        p = args.percent
+        write_bytes_atomic(
+            args.out_pdf,
+            crop_pages_by_percent(_read_bytes(args.pdf), left_pct=p, top_pct=p, right_pct=p, bottom_pct=p),
+        )
+        return 0
+
+    if cmd == "toc-csv":
+        csv_txt = export_toc_csv(_read_bytes(args.pdf))
+        if args.out_csv:
+            write_bytes_atomic(args.out_csv, csv_txt.encode("utf-8"))
+        else:
+            print(csv_txt, end="")
+        return 0
+
+    if cmd == "page-bytes":
+        rep = audit_page_sizes_bytes(_read_bytes(args.pdf))
+        print(
+            json.dumps(rep, indent=2)
+            if args.json
+            else f"heaviest={rep['heaviest_page']} total={rep['total_content_bytes']} B"
+        )
+        return 0
+
+    if cmd == "blocks-json":
+        js_txt = export_text_blocks_json(_read_bytes(args.pdf))
+        if args.out_json:
+            write_bytes_atomic(args.out_json, js_txt.encode("utf-8"))
+        else:
+            print(js_txt)
+        return 0
+
+    if cmd == "audit-labels":
+        rep = audit_page_labels(_read_bytes(args.pdf))
+        print(
+            json.dumps(rep, indent=2)
+            if args.json
+            else f"healthy={rep['healthy']} duplicates={len(rep['duplicates'])}"
+        )
+        return 0
+
+    if cmd == "new-template":
+        write_bytes_atomic(args.out_pdf, create_template_pdf(kind=args.kind, pages=args.pages, preset=args.preset))
+        return 0
+
+    if cmd == "search-snippets":
+        hits = search_text_snippets(
+            _read_bytes(args.pdf), args.pattern, is_regex=args.regex, case_sensitive=args.case
+        )
+        print(json.dumps({"count": len(hits), "hits": hits}, indent=2) if args.json else f"{len(hits)} snippet(s)")
+        return 0
+
+    if cmd == "pages-zip":
+        zbytes, cnt = export_pages_as_images_zip(
+            _read_bytes(args.pdf), dpi=args.dpi, fmt=args.fmt, base_name=os.path.basename(args.pdf)
+        )
+        write_bytes_atomic(args.out_zip, zbytes)
+        print(f"Wrote {cnt} page image(s)")
+        return 0
+
+    if cmd == "page-words":
+        rep = get_page_word_counts(_read_bytes(args.pdf))
+        print(json.dumps(rep, indent=2) if args.json else f"pages={rep['page_count']} words={rep['total_words']}")
+        return 0
+
+    if cmd == "meta-md":
+        md_txt = export_metadata_markdown(_read_bytes(args.pdf))
+        if args.out_md:
+            write_bytes_atomic(args.out_md, md_txt.encode("utf-8"))
+        else:
+            print(md_txt, end="")
+        return 0
+
+    if cmd == "reorder-pages":
+        write_bytes_atomic(args.out_pdf, reorder_pages_by_list(_read_bytes(args.pdf), args.sequence))
+        return 0
+
+    if cmd == "shift-toc":
+        out, shifted = shift_outline_pages(_read_bytes(args.pdf), args.offset)
+        write_bytes_atomic(args.out_pdf, out)
+        print(f"Shifted {shifted} bookmark(s)")
+        return 0
+
+    if cmd == "forms-schema":
+        js_txt = export_form_fields_json(_read_bytes(args.pdf))
+        if args.out_json:
+            write_bytes_atomic(args.out_json, js_txt.encode("utf-8"))
+        else:
+            print(js_txt)
+        return 0
+
+    if cmd == "lock-forms":
+        out, locked = lock_form_fields(_read_bytes(args.pdf))
+        write_bytes_atomic(args.out_pdf, out)
+        print(f"Locked {locked} field(s)")
+        return 0
+
+    if cmd == "head-tail":
+        write_bytes_atomic(args.out_pdf, extract_head_tail_pages(_read_bytes(args.pdf), args.count, mode=args.mode))
+        return 0
+
+    if cmd == "text-density":
+        rep = audit_text_density(_read_bytes(args.pdf), low_char_threshold=args.threshold)
+        print(
+            json.dumps(rep, indent=2)
+            if args.json
+            else f"avg={rep['avg_chars_per_page']} low_pages={rep['low_density_pages']}"
+        )
+        return 0
+
+    if cmd == "strip-js":
+        out, removed = strip_pdf_javascript(_read_bytes(args.pdf))
+        write_bytes_atomic(args.out_pdf, out)
+        print(f"Stripped {removed} action key(s)")
         return 0
 
     return 1

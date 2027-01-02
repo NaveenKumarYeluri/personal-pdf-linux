@@ -8851,3 +8851,264 @@ def test_dialog_and_selection_buttons_use_vector_icons_not_glyphs(qtbot):
     bar.refresh_icon_theme(True)
     assert not bar.btn_close.icon().isNull()
     assert bar._icon_color == "#e2e8f0"
+
+
+def test_main_window_duplicate_pages_and_summary_markdown(qtbot, tmp_path, monkeypatch):
+    import pymupdf
+    from app.ui.main_window import MainWindow, QFileDialog, QMessageBox
+
+    d = pymupdf.open()
+    for txt in ("Dup", "Unique", "Dup"):
+        pg = d.new_page(width=200, height=200)
+        pg.insert_text((30, 50), txt)
+    raw = d.tobytes()
+    d.close()
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.open_pdf_bytes(raw, "dups_doc.pdf")
+
+    info_calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _p, title, text: info_calls.append((title, text)))
+    win.find_duplicate_pages_action()
+    assert info_calls and "Pages 1, 3" in info_calls[-1][1]
+
+    win.remove_duplicate_pages_action()
+    tab = win.current_tab()
+    assert tab is not None and tab.engine.page_count == 2
+    assert "Removed 1 duplicate page(s)" in win.status_bar.currentMessage()
+
+    md_out = tmp_path / "summary.md"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(md_out), "Markdown Files (*.md)"))
+    win.export_summary_markdown_action()
+    content = md_out.read_text(encoding="utf-8")
+    assert "# Dups Doc" in content and "| Pages | 2 |" in content
+
+
+def test_main_window_export_links_html_and_count_matches(qtbot, tmp_path, monkeypatch):
+    import pymupdf
+    from app.core.document_ops import add_link
+    from app.ui.main_window import MainWindow, QFileDialog, QInputDialog, QMessageBox
+
+    d = pymupdf.open()
+    pg = d.new_page()
+    pg.insert_text((30, 50), "Clause alpha and clause beta")
+    raw = add_link(d.tobytes(), 0, (10, 10, 80, 30), uri="https://example.edu")
+    d.close()
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.open_pdf_bytes(raw, "contract.pdf")
+
+    html_out = tmp_path / "links.html"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(html_out), "HTML Files (*.html)"))
+    win.export_links_html_action()
+    assert "https://example.edu" in html_out.read_text(encoding="utf-8")
+
+    info_calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_kw: ("clause", True))
+    monkeypatch.setattr(QMessageBox, "information", lambda _p, title, text: info_calls.append((title, text)))
+    win.count_pattern_matches_action()
+    assert info_calls and "Found 2 match(es)" in info_calls[-1][1]
+    assert "2 match(es)" in win.status_bar.currentMessage()
+
+
+def test_main_window_split_odd_even_toc_csv_and_page_sizes(qtbot, tmp_path, monkeypatch):
+    import pymupdf
+    from app.ui.main_window import MainWindow, QFileDialog, QMessageBox
+
+    d = pymupdf.open()
+    for i in range(3):
+        pg = d.new_page()
+        pg.insert_text((30, 50), f"Page {i + 1}" * (i + 1))
+    d.set_toc([[1, "Part One", 1], [2, "Part Two", 3]])
+    raw = d.tobytes()
+    d.close()
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.open_pdf_bytes(raw, "parity.pdf")
+
+    out_dir = tmp_path / "oe"
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_a, **_kw: str(out_dir))
+    win.split_odd_even_action()
+    assert (out_dir / "parity_odd.pdf").exists() and (out_dir / "parity_even.pdf").exists()
+
+    toc_csv = tmp_path / "toc.csv"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(toc_csv), "CSV Files (*.csv)"))
+    win.export_toc_csv_action()
+    assert "Part One" in toc_csv.read_text(encoding="utf-8")
+
+    info_calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _p, title, text: info_calls.append((title, text)))
+    win.audit_page_sizes_action()
+    assert info_calls and "Heaviest page: 3" in info_calls[-1][1]
+
+
+def test_main_window_crop_by_percent_and_audit_page_labels(qtbot, monkeypatch):
+    import pymupdf
+    from app.ui.main_window import MainWindow, QInputDialog, QMessageBox
+
+    d = pymupdf.open()
+    d.new_page(width=400, height=500)
+    d.new_page(width=400, height=500)
+    raw = d.tobytes()
+    d.close()
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.open_pdf_bytes(raw, "cropme.pdf")
+
+    monkeypatch.setattr(QInputDialog, "getDouble", lambda *_a, **_kw: (10.0, True))
+    win.crop_pages_by_percent_action()
+    tab = win.current_tab()
+    assert tab is not None
+    chk = pymupdf.open(stream=tab.engine.build_final_pdf_bytes(), filetype="pdf")
+    try:
+        assert abs(chk[0].cropbox.width - 320.0) < 1.0
+        assert abs(chk[0].cropbox.height - 400.0) < 1.0
+    finally:
+        chk.close()
+
+    info_calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _p, title, text: info_calls.append((title, text)))
+    win.audit_page_labels_action()
+    assert info_calls and "unique" in info_calls[-1][1]
+    assert "OK" in win.status_bar.currentMessage()
+
+
+def test_main_window_template_snippets_and_pages_zip(qtbot, tmp_path, monkeypatch):
+    import zipfile
+    import pymupdf
+    from app.ui.main_window import MainWindow, QFileDialog, QInputDialog, QMessageBox
+
+    d = pymupdf.open()
+    pg = d.new_page()
+    pg.insert_text((30, 50), "Snippet context around keyword_xyz right here.")
+    raw = d.tobytes()
+    d.close()
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *_a, **_kw: ("lined", True))
+    monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_kw: (2, True))
+    win.new_template_pdf_action()
+    tab_t = win.current_tab()
+    assert tab_t is not None and tab_t.engine.page_count == 2
+
+    win.open_pdf_bytes(raw, "snip.pdf")
+    info_calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_kw: ("keyword_xyz", True))
+    monkeypatch.setattr(QMessageBox, "information", lambda _p, title, text: info_calls.append((title, text)))
+    win.search_snippets_action()
+    assert info_calls and "keyword_xyz" in info_calls[-1][1]
+
+    zip_out = tmp_path / "pages.zip"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(zip_out), "ZIP Archives (*.zip)"))
+    win.export_pages_images_zip_action()
+    assert zip_out.exists()
+    with zipfile.ZipFile(zip_out, "r") as zf:
+        assert len(zf.namelist()) == 1
+
+
+def test_main_window_reorder_pages_and_export_metadata_markdown(qtbot, tmp_path, monkeypatch):
+    import pymupdf
+    from app.core.document_ops import update_metadata
+    from app.ui.main_window import MainWindow, QFileDialog, QInputDialog
+
+    d = pymupdf.open()
+    for lbl in ("First", "Second", "Third"):
+        pg = d.new_page()
+        pg.insert_text((30, 50), lbl)
+    raw = update_metadata(d.tobytes(), {"title": "Ordered Doc", "author": "Ada"})
+    d.close()
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.open_pdf_bytes(raw, "order.pdf")
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_kw: ("3, 1, 2", True))
+    win.reorder_pages_action()
+    tab = win.current_tab()
+    assert tab is not None
+    chk = pymupdf.open(stream=tab.engine.build_final_pdf_bytes(), filetype="pdf")
+    try:
+        assert [p.get_text().strip() for p in chk] == ["Third", "First", "Second"]
+    finally:
+        chk.close()
+
+    md_out = tmp_path / "meta.md"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(md_out), "Markdown Files (*.md)"))
+    win.export_metadata_markdown_action()
+    content = md_out.read_text(encoding="utf-8")
+    assert "| title | Ordered Doc |" in content and "| author | Ada |" in content
+
+
+def test_main_window_lock_forms_strip_js_and_shift_outline(qtbot, monkeypatch):
+    import pymupdf
+    from app.core.document_ops import add_form_field, get_form_field_details
+    from app.ui.main_window import MainWindow, QInputDialog
+
+    d = pymupdf.open()
+    for _ in range(4):
+        d.new_page()
+    d.set_toc([[1, "Intro", 1], [1, "Body", 2]])
+    raw = add_form_field(d.tobytes(), 0, "text", "notes", (30, 30, 180, 55), value="hi")
+    d.close()
+
+    # Inject /OpenAction JS
+    d2 = pymupdf.open(stream=raw, filetype="pdf")
+    d2.xref_set_key(d2.pdf_catalog(), "OpenAction", "<</S /JavaScript /JS (app.beep())>>")
+    raw_js = d2.tobytes()
+    d2.close()
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.open_pdf_bytes(raw_js, "secure.pdf")
+
+    win.lock_form_fields_action()
+    tab = win.current_tab()
+    assert tab is not None
+    assert get_form_field_details(tab.engine.build_final_pdf_bytes())[0]["read_only"] is True
+
+    win.strip_javascript_action()
+    assert "Stripped" in win.status_bar.currentMessage()
+
+    monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_kw: (2, True))
+    win.shift_outline_pages_action()
+    chk = pymupdf.open(stream=tab.engine.build_final_pdf_bytes(), filetype="pdf")
+    try:
+        assert [t[2] for t in chk.get_toc(simple=True)] == [3, 4]
+    finally:
+        chk.close()
+
+
+def test_main_window_extract_head_tail_and_form_schema_json(qtbot, tmp_path, monkeypatch):
+    import json
+    import pymupdf
+    from app.core.document_ops import add_form_field
+    from app.ui.main_window import MainWindow, QFileDialog, QInputDialog
+
+    d = pymupdf.open()
+    for lbl in ("P1", "P2", "P3"):
+        pg = d.new_page()
+        pg.insert_text((30, 50), lbl)
+    raw = add_form_field(d.tobytes(), 0, "text", "email", (30, 80, 180, 105), value="a@b.com")
+    d.close()
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.open_pdf_bytes(raw, "forms_doc.pdf")
+
+    schema_out = tmp_path / "schema.json"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(schema_out), "JSON Files (*.json)"))
+    win.export_form_schema_json_action()
+    rows = json.loads(schema_out.read_text(encoding="utf-8"))
+    assert len(rows) == 1 and rows[0]["name"] == "email"
+
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *_a, **_kw: ("tail", True))
+    monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_kw: (2, True))
+    win.extract_head_tail_action()
+    tab = win.current_tab()
+    assert tab is not None and tab.engine.page_count == 2

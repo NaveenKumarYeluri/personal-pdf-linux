@@ -966,6 +966,8 @@ def set_page_box(
     page_indices: list[int] | None = None,
 ) -> bytes:
     """Update a named PDF page geometry box on selected pages."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     if box_name not in _PAGE_BOX_NAMES:
         raise ValueError(f"Unsupported page box: {box_name!r}")
     if not isinstance(rect, (tuple, list)) or len(rect) != 4:
@@ -985,7 +987,7 @@ def set_page_box(
     if r.width < 10.0 or r.height < 10.0:
         raise ValueError("Page box dimensions must be at least 10×10 pt.")
     setter_name = f"set_{box_name.lower()}"
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         targets = (
             [i for i in page_indices if isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(doc)]
@@ -1014,6 +1016,8 @@ def resize_pages(
     page_indices: list[int] | None = None,
 ) -> bytes:
     """Scale selected PDF pages to fit target_width × target_height (pt) preserving aspect ratio."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     if isinstance(target_width, bool) or isinstance(target_height, bool):
         raise ValueError("Target page dimensions must be positive numbers.")
     try:
@@ -1022,7 +1026,7 @@ def resize_pages(
         raise ValueError("Target page dimensions must be finite and at least 36×36 pt.") from err
     if not (math.isfinite(tw) and math.isfinite(th) and tw >= 36.0 and th >= 36.0):
         raise ValueError("Target page dimensions must be finite and at least 36×36 pt.")
-    src = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    src = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     out = pymupdf.open()
     try:
         targets = (
@@ -1049,24 +1053,27 @@ def resize_pages(
 
 def impose_pages(pdf_bytes: bytes, mode: str = "none") -> bytes:
     """Arrange PDF pages into 2-up, 4-up, or folded booklet imposition sheets."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     if not isinstance(mode, str):
         raise ValueError(
             f"Unsupported imposition mode: {mode!r}. Use 'none', '2up', '4up', or 'booklet'."
         )
+    raw = bytes(pdf_bytes)
     norm = mode.strip().lower()
     if norm in ("none", "1up", ""):
-        return pdf_bytes
+        return raw
     if norm not in ("2up", "4up", "booklet"):
         raise ValueError(
             f"Unsupported imposition mode: {mode!r}. Use 'none', '2up', '4up', or 'booklet'."
         )
 
-    src = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    src = pymupdf.open(stream=raw, filetype="pdf")
     out = pymupdf.open()
     try:
         n = len(src)
         if n == 0:
-            return pdf_bytes
+            return raw
         ref_w, ref_h = src[0].rect.width, src[0].rect.height
         if norm == "2up":
             sw, sh = ref_h, ref_w
@@ -1140,11 +1147,13 @@ def export_form_data(pdf_bytes: bytes, fmt: str = "json") -> bytes:
     """Export interactive PDF form field values as JSON, FDF, or XFDF bytes."""
     import xml.etree.ElementTree as ET
 
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     fmt_val = (fmt or "").strip().lower() if isinstance(fmt, str) else ""
     if fmt_val not in ("json", "fdf", "xfdf"):
         raise ValueError(f"Unsupported form data format: {fmt!r}. Use 'json', 'fdf', or 'xfdf'.")
 
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         fields: dict[str, str] = {}
         for page in doc:
@@ -1175,6 +1184,8 @@ def import_form_data(pdf_bytes: bytes, data: bytes, fmt: str = "json") -> tuple[
     """Import JSON, FDF, or XFDF field values into matching PDF widgets; returns (bytes, updated_count)."""
     import xml.etree.ElementTree as ET
 
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     fmt_val = (fmt or "").strip().lower() if isinstance(fmt, str) else ""
     if fmt_val not in ("json", "fdf", "xfdf"):
         raise ValueError(f"Unsupported form data format: {fmt!r}. Use 'json', 'fdf', or 'xfdf'.")
@@ -1204,7 +1215,7 @@ def import_form_data(pdf_bytes: bytes, data: bytes, fmt: str = "json") -> tuple[
             val = _unescape_pdf_str(m.group(2))
             values[key] = val
 
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         updated = 0
         for page in doc:
@@ -1221,7 +1232,9 @@ def import_form_data(pdf_bytes: bytes, data: bytes, fmt: str = "json") -> tuple[
 
 def get_form_field_details(pdf_bytes: bytes) -> list[dict]:
     """Return metadata dicts for all interactive form widgets across all pages."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         fields: list[dict] = []
         for pno, page in enumerate(doc):
@@ -1371,7 +1384,10 @@ def add_form_field(
 
 def reset_form_fields(pdf_bytes: bytes) -> tuple[bytes, int]:
     """Reset interactive PDF form fields to their /DV default value (or empty/unchecked)."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
     try:
         reset_count = 0
         for page in doc:
@@ -1390,7 +1406,7 @@ def reset_form_fields(pdf_bytes: bytes) -> tuple[bytes, int]:
                     target_val = "" if default_val is None else str(default_val)
                     doc.xref_set_key(w.xref, "V", _pdf_ascii_string_literal(target_val))
                 reset_count += 1
-        return (doc.tobytes(deflate=True, garbage=3) if reset_count else pdf_bytes), reset_count
+        return (doc.tobytes(deflate=True, garbage=3) if reset_count else raw), reset_count
     finally:
         doc.close()
 
@@ -1447,12 +1463,18 @@ def search_and_redact_pdf(
     strip_metadata: bool = True,
 ) -> tuple[bytes, int]:
     """Find all matching text/regex hits across all pages, redact permanently, and GC-rewrite."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     if not isinstance(pattern, str) or not pattern:
         raise ValueError("Redaction search pattern cannot be empty.")
     flags = 0 if case_sensitive else re.IGNORECASE
-    compiled = re.compile(pattern if is_regex else re.escape(pattern), flags)
+    try:
+        compiled = re.compile(pattern if is_regex else re.escape(pattern), flags)
+    except re.error as exc:
+        raise ValueError(f"Invalid redaction regex: {exc}") from exc
 
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
     try:
         hits = 0
         for page in doc:
@@ -1499,15 +1521,18 @@ def search_and_redact_pdf(
                 doc.del_xml_metadata()
             except Exception:
                 pass
-        return (doc.tobytes(clean=True, garbage=4, deflate=True) if hits else pdf_bytes), hits
+        return (doc.tobytes(clean=True, garbage=4, deflate=True) if hits else raw), hits
     finally:
         doc.close()
 
 
 def inspect_digital_signatures(pdf_bytes: bytes) -> list[dict]:
     """Detect PDF /Sig widgets and report signer name, reason, date, and ByteRange coverage."""
-    file_len = len(pdf_bytes)
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    file_len = len(raw)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
     try:
         sigs: list[dict] = []
         for pno, page in enumerate(doc):
@@ -1653,7 +1678,9 @@ def inspect_security(pdf_bytes: bytes, password: str | None = None) -> dict:
 
 def unlock_pdf(pdf_bytes: bytes, password: str = "") -> bytes:
     """Authenticate an encrypted PDF and return an unencrypted copy."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         if doc.needs_pass:
             if not isinstance(password, str):
@@ -1731,7 +1758,9 @@ def compare_pdfs(pdf_a: bytes, pdf_b: bytes, *, dpi: int = 72) -> dict:
 
 def detect_image_only_pages(pdf_bytes: bytes) -> list[int]:
     """Return 0-based indices of pages that contain images (or no selectable text)."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         scanned: list[int] = []
         for idx, page in enumerate(doc):
@@ -1759,13 +1788,16 @@ def ocr_pdf_tesseract(
     dpi: int = 200,
 ) -> tuple[bytes, int]:
     """Run local offline Tesseract OCR on scanned pages and embed searchable text layer."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     if not is_tesseract_available():
         raise RuntimeError(
             "Local OCR requires Tesseract installed on PATH (https://github.com/tesseract-ocr/tesseract)."
         )
     safe_dpi = max(100, min(400, _safe_bates_int(dpi, 200)))
     safe_lang = lang.strip() if isinstance(lang, str) and lang.strip() else "eng"
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
     try:
         targets = (
             [i for i in page_indices if isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(doc)]
@@ -1789,7 +1821,7 @@ def ocr_pdf_tesseract(
                     render_mode=3,  # invisible searchable text layer
                 )
             processed += 1
-        return (doc.tobytes(deflate=True, garbage=3) if processed else pdf_bytes), processed
+        return (doc.tobytes(deflate=True, garbage=3) if processed else raw), processed
     finally:
         doc.close()
 
@@ -1900,7 +1932,9 @@ def export_measurements_csv(items: list) -> str:
 
 def audit_pdf_fonts(pdf_bytes: bytes) -> list[dict]:
     """Return deduplicated font usage records across all pages of a PDF."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         found: dict[tuple[str, str, str], dict] = {}
         for pno, page in enumerate(doc):
@@ -2021,7 +2055,9 @@ def extract_embedded_images(pdf_bytes: bytes, *, as_png: bool = False) -> list[t
 
 def list_links(pdf_bytes: bytes) -> list[dict]:
     """List external URI and internal GoTo links across all pages."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         items: list[dict] = []
         for pno, page in enumerate(doc):
@@ -2067,6 +2103,8 @@ def add_link(
     target_page_idx: int | None = None,
 ) -> bytes:
     """Add an external URI or internal GoTo link annotation to page_idx."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     has_uri = uri is not None
     if has_uri and target_page_idx is not None:
         raise ValueError("Specify either 'uri' or 'target_page_idx', not both.")
@@ -2093,7 +2131,7 @@ def add_link(
     l_rect = pymupdf.Rect(coords[0], coords[1], coords[2], coords[3])
     if l_rect.width <= 0.0 or l_rect.height <= 0.0:
         raise ValueError("Link rect must have positive width and height.")
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         if isinstance(page_idx, bool) or not isinstance(page_idx, int) or not (0 <= page_idx < len(doc)):
             raise ValueError(f"Page index {page_idx!r} out of range.")
@@ -2115,7 +2153,9 @@ def add_link(
 
 def remove_link(pdf_bytes: bytes, page_idx: int, link_index: int) -> bytes:
     """Remove the link at link_index on page_idx."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         if isinstance(page_idx, bool) or not isinstance(page_idx, int) or not (0 <= page_idx < len(doc)):
             raise ValueError(f"Page index {page_idx!r} out of range.")
@@ -2134,10 +2174,12 @@ def export_annotations_summary(pdf_bytes: bytes, *, fmt: str = "json") -> str | 
     import csv
     import io
 
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     fmt_key = (fmt or "json").strip().lower() if isinstance(fmt, str) else "json"
     if fmt_key not in ("list", "json", "markdown", "md", "csv"):
         raise ValueError(f"Unsupported annotations summary format: {fmt!r}")
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         records: list[dict] = []
         for pno, page in enumerate(doc):
@@ -2181,11 +2223,15 @@ def export_annotations_summary(pdf_bytes: bytes, *, fmt: str = "json") -> str | 
 
 def export_toc_json(pdf_bytes: bytes) -> str:
     """Export document outline/bookmarks as formatted JSON array of {level, title, page}."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         entries = []
         for item in doc.get_toc(simple=True) or []:
             if not isinstance(item, (list, tuple)) or len(item) < 3:
+                continue
+            if isinstance(item[0], bool) or isinstance(item[2], bool):
                 continue
             try:
                 lvl = int(item[0])
@@ -2200,12 +2246,16 @@ def export_toc_json(pdf_bytes: bytes) -> str:
 
 def export_toc_markdown(pdf_bytes: bytes) -> str:
     """Export document outline/bookmarks as indented Markdown list."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         toc = doc.get_toc(simple=True) or []
         lines = ["# Bookmarks", ""]
         for item in toc:
             if not isinstance(item, (list, tuple)) or len(item) < 3:
+                continue
+            if isinstance(item[0], bool) or isinstance(item[2], bool):
                 continue
             try:
                 lvl = max(1, int(item[0]))
@@ -2256,10 +2306,12 @@ def auto_generate_toc(
     max_levels: int = 3,
 ) -> list[list]:
     """Heuristically detect larger/heading lines across pages and return [level, title, page_1based] entries."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     if isinstance(min_ratio, bool) or not isinstance(min_ratio, (int, float)) or not math.isfinite(float(min_ratio)) or float(min_ratio) <= 1.0:
         raise ValueError("min_ratio must be a finite number greater than 1.0.")
     safe_levels = 3 if isinstance(max_levels, bool) or not isinstance(max_levels, int) else max(1, min(6, max_levels))
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         line_items: list[tuple[float, int, str]] = []
         size_freq: dict[float, int] = {}
@@ -2314,12 +2366,17 @@ def list_redaction_hits(
     case_sensitive: bool = False,
 ) -> list[dict]:
     """Dry-run matcher returning [{page_idx, rect, text}] hits without modifying pdf_bytes."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     if not isinstance(pattern, str) or not pattern:
         raise ValueError("Redaction search pattern cannot be empty.")
     flags = 0 if case_sensitive else re.IGNORECASE
-    compiled = re.compile(pattern if is_regex else re.escape(pattern), flags)
+    try:
+        compiled = re.compile(pattern if is_regex else re.escape(pattern), flags)
+    except re.error as exc:
+        raise ValueError(f"Invalid redaction regex: {exc}") from exc
 
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         hits: list[dict] = []
         for pno, page in enumerate(doc):
@@ -2368,11 +2425,14 @@ def list_redaction_hits(
 
 def remove_bates_numbering(pdf_bytes: bytes) -> tuple[bytes, bool]:
     """Remove PersonalPDF Bates/header/footer numbering layer from pdf_bytes if present."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
     try:
         removed_cfg = strip_bates_from_doc(doc)
         if removed_cfg is None:
-            return pdf_bytes, False
+            return raw, False
         return doc.tobytes(deflate=True, garbage=3), True
     finally:
         doc.close()
@@ -2380,18 +2440,21 @@ def remove_bates_numbering(pdf_bytes: bytes) -> tuple[bytes, bool]:
 
 def run_pdf_preflight(pdf_bytes: bytes) -> dict:
     """Run an offline document health/preflight audit returning structured pass/warn checks."""
-    meta = get_metadata(pdf_bytes)
-    sec = inspect_security(pdf_bytes)
-    fonts = audit_pdf_fonts(pdf_bytes)
-    images = list_embedded_images(pdf_bytes)
-    scanned = detect_image_only_pages(pdf_bytes)
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    meta = get_metadata(raw)
+    sec = inspect_security(raw)
+    fonts = audit_pdf_fonts(raw)
+    images = list_embedded_images(raw)
+    scanned = detect_image_only_pages(raw)
     unembedded = [f["name"] for f in fonts if not f["embedded"]]
     large_images = [im for im in images if im["width"] >= 2000 or im["height"] >= 2000 or im["bytes"] >= 1_500_000]
 
     has_js = False
     has_toc = False
     js_re = re.compile(r"/JavaScript\b|/JS[\s(<]")
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    doc = pymupdf.open(stream=raw, filetype="pdf")
     try:
         has_toc = bool(doc.get_toc(simple=True))
         for xref in range(1, doc.xref_length()):
@@ -2458,7 +2521,9 @@ def run_pdf_preflight(pdf_bytes: bytes) -> dict:
 
 def get_page_labels(pdf_bytes: bytes) -> list[str]:
     """Return resolved logical page labels for every page in pdf_bytes."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         return [str(doc[i].get_label() or str(i + 1)) for i in range(len(doc))]
     finally:
@@ -2467,6 +2532,8 @@ def get_page_labels(pdf_bytes: bytes) -> list[str]:
 
 def set_page_labels(pdf_bytes: bytes, rules: list[dict]) -> bytes:
     """Write PDF /PageLabels rules [{startpage, style, prefix, firstpagenum}] safely."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     if not isinstance(rules, list):
         raise ValueError("Page label rules must be a list of dicts.")
     clean_rules: list[dict] = []
@@ -2495,7 +2562,7 @@ def set_page_labels(pdf_bytes: bytes, rules: list[dict]) -> bytes:
     for item in clean_rules:
         deduped[item["startpage"]] = item
     sorted_rules = [deduped[k] for k in sorted(deduped.keys())]
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         total = len(doc)
         for item in sorted_rules:
@@ -2514,8 +2581,13 @@ def interleave_pdfs(
     reverse_even: bool = False,
 ) -> bytes:
     """Interleave pages alternately from odd_pdf_bytes and even_pdf_bytes (optional reverse even)."""
-    if not isinstance(odd_pdf_bytes, (bytes, bytearray)) or not isinstance(even_pdf_bytes, (bytes, bytearray)):
-        raise ValueError("PDF inputs must be bytes.")
+    if (
+        not isinstance(odd_pdf_bytes, (bytes, bytearray))
+        or not odd_pdf_bytes
+        or not isinstance(even_pdf_bytes, (bytes, bytearray))
+        or not even_pdf_bytes
+    ):
+        raise ValueError("PDF inputs must be non-empty bytes.")
     doc_a = pymupdf.open(stream=bytes(odd_pdf_bytes), filetype="pdf")
     try:
         doc_b = pymupdf.open(stream=bytes(even_pdf_bytes), filetype="pdf")
@@ -2543,12 +2615,14 @@ def detect_blank_pages(pdf_bytes: bytes, *, ink_threshold: float = 0.002) -> lis
     """Return 0-based indices of pages with no selectable text and negligible non-white pixels."""
     import numpy as np
 
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     if isinstance(ink_threshold, bool) or not isinstance(ink_threshold, (int, float)) or not math.isfinite(float(ink_threshold)):
         raise ValueError("ink_threshold must be a finite number in [0, 1].")
     thr = float(ink_threshold)
     if thr < 0.0 or thr > 1.0:
         raise ValueError("ink_threshold must be a finite number in [0, 1].")
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         blanks: list[int] = []
         for idx, page in enumerate(doc):
@@ -2571,16 +2645,19 @@ def detect_blank_pages(pdf_bytes: bytes, *, ink_threshold: float = 0.002) -> lis
 
 def remove_blank_pages(pdf_bytes: bytes, *, ink_threshold: float = 0.002) -> tuple[bytes, int]:
     """Remove detected blank pages while preserving at least one page (single-page invariant)."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
     try:
         total = len(doc)
     finally:
         doc.close()
     if total <= 1:
-        return pdf_bytes, 0
-    blanks = detect_blank_pages(pdf_bytes, ink_threshold=ink_threshold)
+        return raw, 0
+    blanks = detect_blank_pages(raw, ink_threshold=ink_threshold)
     if not blanks:
-        return pdf_bytes, 0
+        return raw, 0
     blank_set = set(blanks)
     if len(blank_set) >= total:
         # Never delete the last remaining page
@@ -2588,13 +2665,16 @@ def remove_blank_pages(pdf_bytes: bytes, *, ink_threshold: float = 0.002) -> tup
     keep_ops = [PageOp(original_index=i) for i in range(total) if i not in blank_set]
     removed = total - len(keep_ops)
     if removed == 0:
-        return pdf_bytes, 0
-    return organize_pages(pdf_bytes, keep_ops), removed
+        return raw, 0
+    return organize_pages(raw, keep_ops), removed
 
 
 def compute_document_stats(pdf_bytes: bytes) -> dict:
     """Compute text, reading-time, annotation, image, and font statistics for a PDF."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
     try:
         page_count = len(doc)
         annot_count = sum(len(list(p.annots() or [])) for p in doc)
@@ -2609,8 +2689,8 @@ def compute_document_stats(pdf_bytes: bytes) -> dict:
     chars_no_spaces = len(re.sub(r"\s+", "", full_text))
     lines = sum(1 for ln in full_text.splitlines() if ln.strip())
     reading_minutes = round(words / 200.0, 2) if words else 0.0
-    fonts = audit_pdf_fonts(pdf_bytes)
-    images = list_embedded_images(pdf_bytes)
+    fonts = audit_pdf_fonts(raw)
+    images = list_embedded_images(raw)
     return {
         "page_count": page_count,
         "words": words,
@@ -2636,6 +2716,8 @@ def stamp_pages_text(
     margin: float = 24.0,
 ) -> bytes:
     """Stamp text labels at a page corner/margin position on selected pages."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Stamp text cannot be empty.")
     pos_key = (position or "top-right").strip().lower() if isinstance(position, str) else ""
@@ -2650,7 +2732,7 @@ def stamp_pages_text(
     fs = float(font_size)
     m = float(margin)
     clean_text = text.strip()
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         targets = (
             [i for i in page_indices if isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(doc)]
@@ -2682,7 +2764,9 @@ def stamp_pages_text(
 
 def burst_pdf_pages(pdf_bytes: bytes, base_name: str = "document") -> list[tuple[str, bytes]]:
     """Split a PDF into individual single-page PDFs with zero-padded filenames and remapped TOC."""
-    src = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    src = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         total = len(src)
         if total == 0:
@@ -2733,20 +2817,25 @@ def convert_pdf_grayscale(pdf_bytes: bytes, *, dpi: int = 150) -> bytes:
 
 def reverse_pdf_pages(pdf_bytes: bytes) -> bytes:
     """Reverse page order while preserving/remapping outlines and Bates numbering."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
     try:
         total = len(doc)
     finally:
         doc.close()
     if total <= 1:
-        return pdf_bytes
+        return raw
     ops = [PageOp(original_index=i) for i in range(total - 1, -1, -1)]
-    return organize_pages(pdf_bytes, ops)
+    return organize_pages(raw, ops)
 
 
 def flatten_pdf_all(pdf_bytes: bytes) -> bytes:
     """Flatten all interactive form widgets and annotations permanently into page content."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         doc.bake(annots=True, widgets=True)
         return doc.tobytes(deflate=True, garbage=3)
@@ -2756,9 +2845,12 @@ def flatten_pdf_all(pdf_bytes: bytes) -> bytes:
 
 def extract_pdf_pages(pdf_bytes: bytes, page_indices: list[int]) -> bytes:
     """Extract specified 0-based page indices into a new PDF (preserving order and remapping TOC)."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     if not isinstance(page_indices, (list, tuple)) or not page_indices:
         raise ValueError("Specify at least one page index to extract.")
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
     try:
         total = len(doc)
     finally:
@@ -2768,18 +2860,21 @@ def extract_pdf_pages(pdf_bytes: bytes, page_indices: list[int]) -> bytes:
         if isinstance(idx, bool) or not isinstance(idx, int) or not (0 <= idx < total):
             raise ValueError(f"Page index {idx!r} out of range (0..{total - 1}).")
         ops.append(PageOp(original_index=idx))
-    return organize_pages(pdf_bytes, ops)
+    return organize_pages(raw, ops)
 
 
 def duplicate_pdf_pages(pdf_bytes: bytes, page_indices: list[int], *, copies: int = 1) -> bytes:
     """Duplicate selected 0-based page indices in-place by `copies` extra copies."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     if isinstance(copies, bool) or not isinstance(copies, int) or copies < 1 or copies > 50:
         raise ValueError("copies must be an integer between 1 and 50.")
     if not isinstance(page_indices, (list, tuple)):
         raise ValueError("page_indices must be a list or tuple of page indices.")
+    raw = bytes(pdf_bytes)
     if not page_indices:
-        return pdf_bytes
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+        return raw
+    doc = pymupdf.open(stream=raw, filetype="pdf")
     try:
         total = len(doc)
     finally:
@@ -2795,16 +2890,19 @@ def duplicate_pdf_pages(pdf_bytes: bytes, page_indices: list[int], *, copies: in
         if i in dup_set:
             for _ in range(copies):
                 ops.append(PageOp(original_index=i))
-    return organize_pages(pdf_bytes, ops)
+    return organize_pages(raw, ops)
 
 
 def insert_blank_pages(pdf_bytes: bytes, position: int = 0, *, count: int = 1) -> bytes:
     """Insert `count` blank pages at 0-based `position` matching neighbor page size."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
     if isinstance(position, bool) or not isinstance(position, int) or position < 0:
         raise ValueError("position must be a non-negative integer.")
     if isinstance(count, bool) or not isinstance(count, int) or count < 1 or count > 50:
         raise ValueError("count must be an integer between 1 and 50.")
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
     try:
         total = len(doc)
     finally:
@@ -2813,7 +2911,7 @@ def insert_blank_pages(pdf_bytes: bytes, position: int = 0, *, count: int = 1) -
     ops = [PageOp(original_index=i) for i in range(pos)]
     ops.extend(PageOp(original_index=None) for _ in range(count))
     ops.extend(PageOp(original_index=i) for i in range(pos, total))
-    return organize_pages(pdf_bytes, ops)
+    return organize_pages(raw, ops)
 
 
 def export_images_zip(pdf_bytes: bytes, *, as_png: bool = False) -> tuple[bytes, int]:
@@ -2821,7 +2919,9 @@ def export_images_zip(pdf_bytes: bytes, *, as_png: bool = False) -> tuple[bytes,
     import io
     import zipfile
 
-    images = extract_embedded_images(pdf_bytes, as_png=as_png)
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    images = extract_embedded_images(bytes(pdf_bytes), as_png=as_png)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for fname, data in images:
@@ -2831,7 +2931,9 @@ def export_images_zip(pdf_bytes: bytes, *, as_png: bool = False) -> tuple[bytes,
 
 def get_page_label_rules(pdf_bytes: bytes) -> list[dict]:
     """Return raw /PageLabels rule dicts sorted by startpage."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         raw = doc.get_page_labels() or []
         rules: list[dict] = []
@@ -2863,7 +2965,9 @@ def get_page_label_rules(pdf_bytes: bytes) -> list[dict]:
 
 def export_text_markdown(pdf_bytes: bytes) -> str:
     """Export healed document text grouped into '## Page <label>' Markdown sections."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         sections: list[str] = []
         for idx, page in enumerate(doc):
@@ -2917,7 +3021,9 @@ def add_page_margins(
 
 def strip_pdf_metadata(pdf_bytes: bytes) -> bytes:
     """Clear classic Info dictionary fields and XML/XMP metadata stream with GC rewrite."""
-    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
     try:
         doc.set_metadata({})
         try:
@@ -4110,5 +4216,812 @@ def classify_page_colors(
             "blank_pages": blank_pages,
             "pages": pages_info,
         }
+    finally:
+        doc.close()
+
+
+
+def export_links_html(pdf_bytes: bytes) -> str:
+    """Render external URI and internal GoTo links as clean HTML-escaped markup."""
+    import html as _html
+
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    links = list_links(bytes(pdf_bytes))
+    if not links:
+        return "<section><h1>Hyperlinks</h1><p>No links found.</p></section>\n"
+    out = ["<section>", "<h1>Hyperlinks</h1>", "<ul>"]
+    for lk in links:
+        pg = int(lk["page_idx"]) + 1
+        kind = str(lk.get("kind") or "unknown")
+        if kind == "uri":
+            uri = str(lk.get("uri") or "").strip()
+            esc_uri = _html.escape(uri, quote=True)
+            low = uri.lower()
+            if low.startswith(("http://", "https://", "mailto:")):
+                dest_html = f'<a href="{esc_uri}">{esc_uri}</a>'
+            else:
+                dest_html = esc_uri
+        elif lk.get("target_page") is not None:
+            tpg = int(lk["target_page"]) + 1
+            dest_html = f'<a href="#page={tpg}">Page {tpg}</a>'
+        else:
+            dest_html = _html.escape(kind)
+        out.append(f"<li><strong>Page {pg} [{_html.escape(kind.upper())}]:</strong> {dest_html}</li>")
+    out.extend(["</ul>", "</section>\n"])
+    return "\n".join(out)
+
+
+
+def find_duplicate_pages(pdf_bytes: bytes, *, dpi: int = 36) -> list[list[int]]:
+    """Detect identical pages via low-DPI pixel + text SHA-256 hashing and return 1-based duplicate groups."""
+    import hashlib
+
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    if isinstance(dpi, bool) or not isinstance(dpi, int) or dpi < 12 or dpi > 150:
+        raise ValueError("dpi must be an integer between 12 and 150.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        buckets: dict[str, list[int]] = {}
+        for idx, page in enumerate(doc):
+            pix = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csRGB, alpha=False)
+            h = hashlib.sha256()
+            h.update(f"{pix.width}x{pix.height}|".encode("ascii"))
+            h.update(pix.samples)
+            h.update(b"|")
+            h.update((page.get_text("text") or "").strip().encode("utf-8", errors="replace"))
+            digest = h.hexdigest()
+            buckets.setdefault(digest, []).append(idx + 1)
+        return [grp for grp in buckets.values() if len(grp) > 1]
+    finally:
+        doc.close()
+
+
+
+def extract_page_text(pdf_bytes: bytes, page_number: int) -> str:
+    """Extract healed reading-order text for a validated 1-based page number."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    if isinstance(page_number, bool) or not isinstance(page_number, int) or page_number < 1:
+        raise ValueError("page_number must be a positive 1-based integer.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        total = len(doc)
+        if page_number > total:
+            raise ValueError(f"Page {page_number} out of range (1..{total}).")
+        return _extract_page_clean_text(doc[page_number - 1])
+    finally:
+        doc.close()
+
+
+
+def count_matches_per_page(
+    pdf_bytes: bytes,
+    pattern: str,
+    *,
+    is_regex: bool = False,
+    case_sensitive: bool = False,
+) -> dict:
+    """Return per-page match counts ({page, count}) and total match count for a text or regex query."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    if not isinstance(pattern, str) or not pattern:
+        raise ValueError("Search pattern cannot be empty.")
+    flags = 0 if case_sensitive else re.IGNORECASE
+    try:
+        compiled = re.compile(pattern if is_regex else re.escape(pattern), flags)
+    except re.error as exc:
+        raise ValueError(f"Invalid search regex: {exc}") from exc
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        pages: list[dict] = []
+        total = 0
+        for idx, page in enumerate(doc):
+            cnt = len(compiled.findall(_extract_page_clean_text(page)))
+            if cnt:
+                pages.append({"page": idx + 1, "count": cnt})
+                total += cnt
+        return {"pattern": pattern, "total": total, "pages": pages}
+    finally:
+        doc.close()
+
+
+
+def remove_duplicate_pages(pdf_bytes: bytes, *, dpi: int = 36) -> tuple[bytes, int]:
+    """Remove duplicate pages keeping first occurrence and enforcing the single-page invariant."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    groups = find_duplicate_pages(raw, dpi=dpi)
+    if not groups:
+        return raw, 0
+    drop_zero: set[int] = set()
+    for grp in groups:
+        for pno in grp[1:]:
+            drop_zero.add(pno - 1)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
+    try:
+        total = len(doc)
+    finally:
+        doc.close()
+    keep = [i for i in range(total) if i not in drop_zero]
+    if not keep:
+        keep = [0]
+    removed = total - len(keep)
+    if removed == 0:
+        return raw, 0
+    return extract_pdf_pages(raw, keep), removed
+
+
+
+def export_summary_markdown(pdf_bytes: bytes, *, name: str = "document.pdf") -> str:
+    """Render a concise Markdown summary card combining quick summary, fingerprint, and stats."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    s = summarize_pdf_quick(raw)
+    fp = compute_pdf_fingerprint(raw)
+    st = compute_document_stats(raw)
+    title = (s.get("title") or "").strip() or title_from_filename(name)
+    safe_title = re.sub(r"\s+", " ", title).strip()
+    author = re.sub(r"\s+", " ", str(s.get("author") or "—")).strip() or "—"
+    lines = [
+        f"# {safe_title}",
+        "",
+        "| Metric | Value |",
+        "| --- | --- |",
+        f"| Pages | {s['page_count']} |",
+        f"| PDF Version | {fp['version'] or 'unknown'} |",
+        f"| File Size | {fp['bytes']} bytes |",
+        f"| SHA-256 | `{fp['sha256_short']}` |",
+        f"| Encrypted | {'Yes' if s['is_encrypted'] else 'No'} |",
+        f"| Author | {author} |",
+        f"| Words | {st['words']} |",
+        f"| Reading Time | {st['reading_time_minutes']} min |",
+        f"| Annotations | {st['annotations']} |",
+        f"| Links | {st['links']} |",
+        f"| Fonts | {st['fonts']} |",
+        f"| Images | {st['images']} |",
+        f"| Bookmarks | {'Yes' if s['has_toc'] else 'No'} |",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+
+def apply_branding_bundle(
+    pdf_bytes: bytes,
+    *,
+    watermark_text: str | None = None,
+    watermark_opacity: float = 0.2,
+    stamp_text: str | None = None,
+    stamp_position: str = "bottom-right",
+    metadata: dict | None = None,
+) -> bytes:
+    """Apply optional watermark, corner stamp, and metadata updates in a single pipeline."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    data = bytes(pdf_bytes)
+    if isinstance(watermark_text, str) and watermark_text.strip():
+        data = apply_watermark(data, watermark_text.strip(), opacity=watermark_opacity)
+    if isinstance(stamp_text, str) and stamp_text.strip():
+        data = stamp_pages_text(data, stamp_text.strip(), position=stamp_position)
+    if isinstance(metadata, dict) and metadata:
+        data = update_metadata(data, metadata)
+    return data
+
+
+
+def split_pdf_odd_even(pdf_bytes: bytes) -> tuple[bytes, bytes | None]:
+    """Partition a PDF into (odd_pages_pdf, even_pages_pdf_or_None) using 1-based page parity."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
+    try:
+        total = len(doc)
+    finally:
+        doc.close()
+    odd_idx = [i for i in range(total) if i % 2 == 0]  # pages 1, 3, 5...
+    even_idx = [i for i in range(total) if i % 2 == 1]  # pages 2, 4, 6...
+    odd_pdf = extract_pdf_pages(raw, odd_idx)
+    even_pdf = extract_pdf_pages(raw, even_idx) if even_idx else None
+    return odd_pdf, even_pdf
+
+
+
+def crop_pages_by_percent(
+    pdf_bytes: bytes,
+    *,
+    left_pct: float = 0.0,
+    top_pct: float = 0.0,
+    right_pct: float = 0.0,
+    bottom_pct: float = 0.0,
+    page_indices: list[int] | None = None,
+) -> bytes:
+    """Crop margins by percentage (0..40%) of each page's own width/height (mixed-size safe)."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    vals: list[float] = []
+    for name, raw_v in (("left_pct", left_pct), ("top_pct", top_pct), ("right_pct", right_pct), ("bottom_pct", bottom_pct)):
+        if isinstance(raw_v, bool) or not isinstance(raw_v, (int, float)) or not math.isfinite(float(raw_v)):
+            raise ValueError(f"{name} must be a finite number between 0 and 40.")
+        fv = float(raw_v)
+        if fv < 0.0 or fv > 40.0:
+            raise ValueError(f"{name} must be between 0 and 40.")
+        vals.append(fv / 100.0)
+    lp, tp, rp, bp = vals
+    if lp + rp >= 0.9 or tp + bp >= 0.9:
+        raise ValueError("Combined horizontal or vertical crop percentages must be < 90%.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        targets = (
+            {i for i in page_indices if isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(doc)}
+            if page_indices is not None
+            else set(range(len(doc)))
+        )
+        for idx in targets:
+            page = doc[idx]
+            mb = page.mediabox
+            w, h = float(mb.width), float(mb.height)
+            cb = pymupdf.Rect(mb.x0 + w * lp, mb.y0 + h * tp, mb.x1 - w * rp, mb.y1 - h * bp)
+            page.set_cropbox(cb)
+        return doc.tobytes(deflate=True, garbage=3)
+    finally:
+        doc.close()
+
+
+
+def export_toc_csv(pdf_bytes: bytes) -> str:
+    """Serialize document outline/bookmarks entries (level, title, page) into RFC-4180 CSV text."""
+    import csv
+    import io
+
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        toc = doc.get_toc(simple=True) or []
+    finally:
+        doc.close()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["level", "title", "page"])
+    for item in toc:
+        if not isinstance(item, (list, tuple)) or len(item) < 3:
+            continue
+        if isinstance(item[0], bool) or isinstance(item[2], bool):
+            continue
+        try:
+            lvl = max(1, int(item[0]))
+            pg = max(1, int(item[2]))
+        except (TypeError, ValueError):
+            continue
+        title = re.sub(r"\s+", " ", str(item[1] or "")).strip()
+        writer.writerow([lvl, title, pg])
+    return buf.getvalue()
+
+
+
+def get_pdf_info_pairs(pdf_bytes: bytes) -> list[dict]:
+    """Return sorted non-empty classic PDF Info dictionary {key, value} pairs."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        meta = doc.metadata or {}
+    finally:
+        doc.close()
+    pairs: list[dict] = []
+    for k, v in sorted(meta.items(), key=lambda kv: str(kv[0]).lower()):
+        if v is None:
+            continue
+        val = str(v).strip()
+        if val:
+            pairs.append({"key": str(k), "value": val})
+    return pairs
+
+
+
+def audit_page_sizes_bytes(pdf_bytes: bytes) -> dict:
+    """Report per-page content stream size (bytes) and image count to spotlight heavy pages."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        rows: list[dict] = []
+        for idx, page in enumerate(doc):
+            content_bytes = 0
+            for xref in page.get_contents() or []:
+                try:
+                    stream = doc.xref_stream(int(xref)) or b""
+                    content_bytes += len(stream)
+                except Exception:
+                    continue
+            img_count = len(page.get_images(full=False) or [])
+            rows.append(
+                {
+                    "page": idx + 1,
+                    "content_bytes": content_bytes,
+                    "image_count": img_count,
+                    "annot_count": len(list(page.annots() or [])),
+                }
+            )
+        heaviest = max(rows, key=lambda r: (r["content_bytes"], r["image_count"]))["page"] if rows else 0
+        return {
+            "page_count": len(rows),
+            "total_content_bytes": sum(r["content_bytes"] for r in rows),
+            "heaviest_page": heaviest,
+            "pages": rows,
+        }
+    finally:
+        doc.close()
+
+
+
+def export_text_blocks_json(pdf_bytes: bytes) -> str:
+    """Export per-page text blocks with healed text and bounding boxes as JSON."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        pages_out: list[dict] = []
+        for idx, page in enumerate(doc):
+            blocks_out: list[dict] = []
+            for blk in page.get_text("blocks") or []:
+                if len(blk) < 7 or int(blk[6]) != 0:
+                    continue
+                txt = heal_pdf_text(str(blk[4] or "")).strip()
+                if not txt:
+                    continue
+                blocks_out.append(
+                    {
+                        "bbox": [round(float(v), 2) for v in blk[:4]],
+                        "text": txt,
+                    }
+                )
+            pages_out.append({"page": idx + 1, "blocks": blocks_out})
+        return json.dumps({"page_count": len(pages_out), "pages": pages_out}, indent=2, ensure_ascii=False)
+    finally:
+        doc.close()
+
+
+
+def audit_page_labels(pdf_bytes: bytes) -> dict:
+    """Detect duplicate logical page labels and summarize raw /PageLabels rules vs resolved labels."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    labels = get_page_labels(raw)
+    rules = get_page_label_rules(raw)
+    seen: dict[str, list[int]] = {}
+    for idx, lbl in enumerate(labels):
+        seen.setdefault(lbl, []).append(idx + 1)
+    duplicates = {lbl: pgs for lbl, pgs in seen.items() if len(pgs) > 1}
+    return {
+        "page_count": len(labels),
+        "rule_count": len(rules),
+        "labels": labels,
+        "rules": rules,
+        "duplicates": duplicates,
+        "healthy": len(duplicates) == 0,
+    }
+
+
+
+def create_template_pdf(
+    *,
+    kind: str = "blank",
+    pages: int = 1,
+    preset: str = "A4",
+    spacing: float = 24.0,
+) -> bytes:
+    """Generate a multi-page blank, lined/ruled, or grid template PDF for a standard page size preset."""
+    kind_key = kind.strip().lower() if isinstance(kind, str) else ""
+    if kind_key not in ("blank", "lined", "grid"):
+        raise ValueError(f"Unsupported template kind: {kind!r}. Use 'blank', 'lined', or 'grid'.")
+    if isinstance(pages, bool) or not isinstance(pages, int) or pages < 1 or pages > 100:
+        raise ValueError("pages must be an integer between 1 and 100.")
+    if not isinstance(preset, str) or preset not in PAGE_SIZE_PRESETS:
+        raise ValueError(f"Unsupported page size preset: {preset!r}. Use {', '.join(PAGE_SIZE_PRESETS.keys())}.")
+    if isinstance(spacing, bool) or not isinstance(spacing, (int, float)) or not math.isfinite(float(spacing)):
+        raise ValueError("spacing must be a finite number between 8 and 144.")
+    step = float(spacing)
+    if step < 8.0 or step > 144.0:
+        raise ValueError("spacing must be between 8 and 144 pt.")
+    pw, ph = PAGE_SIZE_PRESETS[preset]
+    doc = pymupdf.open()
+    try:
+        line_color = (0.82, 0.86, 0.92)
+        for _ in range(pages):
+            pg = doc.new_page(width=pw, height=ph)
+            if kind_key in ("lined", "grid"):
+                y = step
+                while y < ph - step / 2.0:
+                    pg.draw_line(pymupdf.Point(step, y), pymupdf.Point(pw - step, y), color=line_color, width=0.5)
+                    y += step
+            if kind_key == "grid":
+                x = step
+                while x < pw - step / 2.0:
+                    pg.draw_line(pymupdf.Point(x, step), pymupdf.Point(x, ph - step), color=line_color, width=0.5)
+                    x += step
+        return doc.tobytes(deflate=True, garbage=3)
+    finally:
+        doc.close()
+
+
+
+def search_text_snippets(
+    pdf_bytes: bytes,
+    pattern: str,
+    *,
+    is_regex: bool = False,
+    case_sensitive: bool = False,
+    context_chars: int = 40,
+    max_hits: int = 100,
+) -> list[dict]:
+    """Return [{page, match, context}] snippet records with surrounding context characters."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    if not isinstance(pattern, str) or not pattern:
+        raise ValueError("Search pattern cannot be empty.")
+    ctx = 40 if isinstance(context_chars, bool) or not isinstance(context_chars, int) else max(0, min(200, context_chars))
+    cap = 100 if isinstance(max_hits, bool) or not isinstance(max_hits, int) else max(1, min(1000, max_hits))
+    flags = 0 if case_sensitive else re.IGNORECASE
+    try:
+        compiled = re.compile(pattern if is_regex else re.escape(pattern), flags)
+    except re.error as exc:
+        raise ValueError(f"Invalid search regex: {exc}") from exc
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        hits: list[dict] = []
+        for idx, page in enumerate(doc):
+            text = re.sub(r"\s+", " ", _extract_page_clean_text(page)).strip()
+            for m in compiled.finditer(text):
+                s0 = max(0, m.start() - ctx)
+                s1 = min(len(text), m.end() + ctx)
+                prefix = "…" if s0 > 0 else ""
+                suffix = "…" if s1 < len(text) else ""
+                hits.append(
+                    {
+                        "page": idx + 1,
+                        "match": m.group(0),
+                        "context": f"{prefix}{text[s0:s1]}{suffix}",
+                    }
+                )
+                if len(hits) >= cap:
+                    return hits
+        return hits
+    finally:
+        doc.close()
+
+
+
+def export_pages_as_images_zip(
+    pdf_bytes: bytes,
+    *,
+    dpi: int = 120,
+    fmt: str = "png",
+    base_name: str = "document",
+    page_indices: list[int] | None = None,
+) -> tuple[bytes, int]:
+    """Render selected or all pages as PNG/JPEG images bundled in an in-memory ZIP archive."""
+    import io
+    import zipfile
+
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    if isinstance(dpi, bool) or not isinstance(dpi, int) or dpi < 36 or dpi > 400:
+        raise ValueError("dpi must be an integer between 36 and 400.")
+    fmt_key = fmt.strip().lower() if isinstance(fmt, str) else ""
+    if fmt_key not in ("png", "jpeg", "jpg"):
+        raise ValueError(f"Unsupported image format: {fmt!r}. Use 'png' or 'jpeg'.")
+    ext = "jpg" if fmt_key in ("jpeg", "jpg") else "png"
+    pymupdf_fmt = "jpeg" if ext == "jpg" else "png"
+    stem = _clean_pdf_stem(base_name)
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        total = len(doc)
+        if page_indices is None:
+            targets = list(range(total))
+        else:
+            targets = [i for i in page_indices if isinstance(i, int) and not isinstance(i, bool) and 0 <= i < total]
+        pad = max(3, len(str(total)))
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for idx in targets:
+                pix = doc[idx].get_pixmap(dpi=dpi, alpha=False)
+                zf.writestr(f"{stem}_p{idx + 1:0{pad}d}.{ext}", pix.tobytes(pymupdf_fmt))
+        return buf.getvalue(), len(targets)
+    finally:
+        doc.close()
+
+
+
+def get_page_word_counts(pdf_bytes: bytes) -> dict:
+    """Return per-page word, character, and non-empty line counts plus document totals."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        rows: list[dict] = []
+        tot_w = tot_c = tot_l = 0
+        for idx, page in enumerate(doc):
+            txt = _extract_page_clean_text(page)
+            w = len(re.findall(r"\S+", txt))
+            c = len(txt.strip())
+            ln = sum(1 for line in txt.splitlines() if line.strip())
+            tot_w += w
+            tot_c += c
+            tot_l += ln
+            rows.append(
+                {
+                    "page": idx + 1,
+                    "label": str(page.get_label() or str(idx + 1)),
+                    "words": w,
+                    "chars": c,
+                    "lines": ln,
+                }
+            )
+        return {
+            "page_count": len(rows),
+            "total_words": tot_w,
+            "total_chars": tot_c,
+            "total_lines": tot_l,
+            "pages": rows,
+        }
+    finally:
+        doc.close()
+
+
+
+def export_metadata_markdown(pdf_bytes: bytes) -> str:
+    """Render non-empty classic PDF Info dictionary pairs as a clean Markdown table."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    pairs = get_pdf_info_pairs(bytes(pdf_bytes))
+    if not pairs:
+        return "# PDF Metadata\n\nNo metadata fields set.\n"
+    lines = ["# PDF Metadata", "", "| Key | Value |", "| --- | --- |"]
+    for p in pairs:
+        k = re.sub(r"\s+", " ", str(p["key"])).replace("|", "\\|").strip()
+        v = re.sub(r"\s+", " ", str(p["value"])).replace("|", "\\|").strip()
+        lines.append(f"| {k} | {v} |")
+    return "\n".join(lines) + "\n"
+
+
+
+def find_scanned_or_blank_pages(pdf_bytes: bytes) -> dict:
+    """Partition textless pages into 1-based 'image_only' and 'blank' page number lists."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    img_only = [i + 1 for i in detect_image_only_pages(raw)]
+    blanks = [i + 1 for i in detect_blank_pages(raw) if (i + 1) not in img_only]
+    return {
+        "image_only": img_only,
+        "blank": blanks,
+        "total_textless": len(img_only) + len(blanks),
+    }
+
+
+
+def reorder_pages_by_list(pdf_bytes: bytes, sequence: str) -> bytes:
+    """Reorder or subset PDF pages according to a validated 1-based sequence/range string (e.g. '3, 1, 2')."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
+    try:
+        total = len(doc)
+    finally:
+        doc.close()
+    ranges = parse_page_ranges(sequence, total)
+    order: list[int] = []
+    for s, e in ranges:
+        order.extend(range(s - 1, e))
+    if not order:
+        raise ValueError("Page sequence must select at least one page.")
+    return extract_pdf_pages(raw, order)
+
+
+
+def reverse_outline_order(pdf_bytes: bytes) -> tuple[bytes, int]:
+    """Reverse top-level outline/bookmark groups while preserving nested children under each parent."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
+    try:
+        toc = doc.get_toc(simple=True) or []
+        if not toc:
+            return raw, 0
+        groups: list[list[list]] = []
+        for item in toc:
+            if not isinstance(item, (list, tuple)) or len(item) < 3:
+                continue
+            if isinstance(item[0], bool) or isinstance(item[2], bool):
+                continue
+            try:
+                lvl = max(1, int(item[0]))
+                pg = max(1, int(item[2]))
+            except (TypeError, ValueError):
+                continue
+            entry = [lvl, str(item[1] or ""), pg]
+            if lvl == 1 or not groups:
+                groups.append([entry])
+            else:
+                groups[-1].append(entry)
+        if not groups:
+            return raw, 0
+        reordered: list[list] = []
+        for grp in reversed(groups):
+            reordered.extend(grp)
+        doc.set_toc(reordered)
+        return doc.tobytes(deflate=True, garbage=3), len(groups)
+    finally:
+        doc.close()
+
+
+
+def shift_outline_pages(pdf_bytes: bytes, offset: int) -> tuple[bytes, int]:
+    """Shift all outline/bookmark target page numbers by a signed offset clamped to [1, page_count]."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    if isinstance(offset, bool) or not isinstance(offset, int):
+        raise ValueError("offset must be an integer.")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
+    try:
+        total = max(1, len(doc))
+        toc = doc.get_toc(simple=True) or []
+        if not toc or offset == 0:
+            return raw, 0
+        updated: list[list] = []
+        shifted = 0
+        for item in toc:
+            if not isinstance(item, (list, tuple)) or len(item) < 3:
+                continue
+            if isinstance(item[0], bool) or isinstance(item[2], bool):
+                continue
+            try:
+                lvl = max(1, int(item[0]))
+                pg = int(item[2])
+            except (TypeError, ValueError):
+                continue
+            new_pg = max(1, min(total, pg + offset))
+            if new_pg != pg:
+                shifted += 1
+            updated.append([lvl, str(item[1] or ""), new_pg])
+        if not updated:
+            return raw, 0
+        doc.set_toc(updated)
+        return doc.tobytes(deflate=True, garbage=3), shifted
+    finally:
+        doc.close()
+
+
+
+def export_form_fields_json(pdf_bytes: bytes) -> str:
+    """Serialize full interactive form widget metadata into formatted JSON."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    details = get_form_field_details(bytes(pdf_bytes))
+    schema = [
+        {
+            "page": int(f["page_idx"]) + 1,
+            "name": f["name"],
+            "type": f["type"],
+            "value": f["value"],
+            "tooltip": f["tooltip"],
+            "required": bool(f["required"]),
+            "read_only": bool(f["read_only"]),
+            "max_len": int(f.get("max_len", 0) or 0),
+            "choices": list(f.get("choices") or []),
+        }
+        for f in details
+    ]
+    return json.dumps(schema, indent=2, ensure_ascii=False)
+
+
+
+def lock_form_fields(pdf_bytes: bytes) -> tuple[bytes, int]:
+    """Mark all interactive PDF form widgets read-only without flattening/baking values."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    ro_flag = getattr(pymupdf, "PDF_FIELD_IS_READ_ONLY", 1)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
+    try:
+        locked = 0
+        for page in doc:
+            for w in page.widgets() or []:
+                flags = int(getattr(w, "field_flags", 0) or 0)
+                if flags & ro_flag:
+                    continue
+                new_flags = flags | ro_flag
+                w.field_flags = new_flags
+                w.update()
+                doc.xref_set_key(w.xref, "Ff", str(new_flags))
+                locked += 1
+        return (doc.tobytes(deflate=True, garbage=3) if locked else raw), locked
+    finally:
+        doc.close()
+
+
+
+def extract_head_tail_pages(pdf_bytes: bytes, count: int, *, mode: str = "head") -> bytes:
+    """Extract the first `count` ('head') or last `count` ('tail') pages into a new PDF."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+        raise ValueError("count must be a positive integer.")
+    mode_key = mode.strip().lower() if isinstance(mode, str) else ""
+    if mode_key not in ("head", "tail"):
+        raise ValueError(f"Unsupported mode: {mode!r}. Use 'head' or 'tail'.")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
+    try:
+        total = len(doc)
+    finally:
+        doc.close()
+    take = min(count, total)
+    indices = list(range(take)) if mode_key == "head" else list(range(total - take, total))
+    return extract_pdf_pages(raw, indices)
+
+
+
+def audit_text_density(pdf_bytes: bytes, *, low_char_threshold: int = 50) -> dict:
+    """Report chars per page, average chars/page, and sparse pages below low_char_threshold."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    if isinstance(low_char_threshold, bool) or not isinstance(low_char_threshold, int) or low_char_threshold < 0:
+        raise ValueError("low_char_threshold must be a non-negative integer.")
+    doc = pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf")
+    try:
+        rows: list[dict] = []
+        low_pages: list[int] = []
+        total_chars = 0
+        for idx, page in enumerate(doc):
+            cnt = len(_extract_page_clean_text(page).strip())
+            total_chars += cnt
+            is_low = cnt < low_char_threshold
+            if is_low:
+                low_pages.append(idx + 1)
+            rows.append({"page": idx + 1, "chars": cnt, "low_density": is_low})
+        avg = round(total_chars / max(1, len(rows)), 1)
+        return {
+            "page_count": len(rows),
+            "total_chars": total_chars,
+            "avg_chars_per_page": avg,
+            "low_density_pages": low_pages,
+            "pages": rows,
+        }
+    finally:
+        doc.close()
+
+
+
+def strip_pdf_javascript(pdf_bytes: bytes) -> tuple[bytes, int]:
+    """Strip /JavaScript, /JS, /OpenAction, and /AA keys across PDF objects with GC rewrite."""
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes:
+        raise ValueError("PDF input must be non-empty bytes.")
+    raw = bytes(pdf_bytes)
+    doc = pymupdf.open(stream=raw, filetype="pdf")
+    try:
+        removed = 0
+        for xref in range(1, doc.xref_length()):
+            for key in ("JavaScript", "JS", "OpenAction", "AA"):
+                try:
+                    kind, _val = doc.xref_get_key(xref, key)
+                    if kind != "null":
+                        doc.xref_set_key(xref, key, "null")
+                        removed += 1
+                except Exception:
+                    continue
+        if removed == 0:
+            return raw, 0
+        return doc.tobytes(deflate=True, garbage=4, clean=True), removed
     finally:
         doc.close()
