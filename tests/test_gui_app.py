@@ -8812,3 +8812,42 @@ def test_sidebar_thumbnails_refresh_after_organizer_page_reorder(qtbot, monkeypa
         # Sample near the top-left page area; placeholder icons are plain white.
         c = img.pixelColor(20, 30)
         assert (c.red(), c.green(), c.blue()) == exp, f"thumbnail {idx} not refreshed after reorder"
+
+
+def test_dialog_and_selection_buttons_use_vector_icons_not_glyphs(qtbot):
+    from app.core.pdf_engine import create_sample_pdf_bytes
+    from app.ui.dialogs import MergeDialog, OrganizerDialog, OutlineEditorDialog, PdfPrintDialog
+    from app.ui.ribbon import SelectionPropertiesBar
+
+    raw = create_sample_pdf_bytes()
+    organizer = OrganizerDialog(raw)
+    qtbot.addWidget(organizer)
+    merge = MergeDialog(current_name=None)
+    qtbot.addWidget(merge)
+    outline = OutlineEditorDialog(raw)
+    qtbot.addWidget(outline)
+    printer = PdfPrintDialog(raw)
+    qtbot.addWidget(printer)
+
+    checks = [
+        (organizer, ["Move Left", "Move Right", "Duplicate"]),
+        (merge, ["Move Up", "Move Down", "Remove"]),
+        (outline, ["Up", "Down", "Indent", "Outdent"]),
+        (printer, ["Prev", "Next"]),
+    ]
+    moved_glyphs = "◀▶▲▼✕"
+    for dlg, labels in checks:
+        buttons = {b.text(): b for b in dlg.findChildren(QPushButton)}
+        for label in labels:
+            assert label in buttons, f"{type(dlg).__name__} missing button {label!r}"
+            assert not buttons[label].icon().isNull(), f"{label} has no vector icon"
+        for text in buttons:
+            assert not any(ch in text for ch in moved_glyphs), f"legacy glyph remains in {text!r}"
+
+    bar = SelectionPropertiesBar()
+    qtbot.addWidget(bar)
+    assert not bar.btn_close.icon().isNull()
+    assert bar.btn_close.text() == ""
+    bar.refresh_icon_theme(True)
+    assert not bar.btn_close.icon().isNull()
+    assert bar._icon_color == "#e2e8f0"

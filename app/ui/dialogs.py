@@ -57,6 +57,7 @@ from app.core.fonts import available_ui_fonts, resolve_pdf_font_name
 from app.core.models import REVIEW_STATUSES
 from app.core.pdf_engine import PDFDocumentEngine
 from app.core.signature import extract_signature_ink_bytes, render_typed_signature_png
+from app.ui.icons import make_icon
 
 
 def _make_ok_cancel_buttons(
@@ -75,6 +76,19 @@ def _make_ok_cancel_buttons(
     return btns
 
 
+def _widget_icon(widget: QWidget, name: str, size: int = 14) -> QIcon:
+    """Return a theme-aware vector icon for a dialog or button."""
+    dark = False
+    parent = widget.parentWidget()
+    while parent is not None:
+        flag = getattr(parent, "dark_theme", None)
+        if isinstance(flag, bool):
+            dark = flag
+            break
+        parent = parent.parentWidget()
+    return make_icon(name, "#e2e8f0" if dark else "#334155", size)
+
+
 class OrganizerDialog(QDialog):
     """Visual Page Grid organizer supporting reorder, rotate, delete, duplicate, blank page, extract."""
 
@@ -90,19 +104,22 @@ class OrganizerDialog(QDialog):
         root = QVBoxLayout(self)
 
         bar = QHBoxLayout()
-        for label, slot in [
-            ("◀ Move Left", lambda: self._move(-1)),
-            ("▶ Move Right", lambda: self._move(1)),
-            ("↺ Rotate Left", lambda: self._rotate(-90)),
-            ("↻ Rotate Right", lambda: self._rotate(90)),
-            ("⟲ Reset Rot.", self._reset_rotations),
-            ("⧉ Duplicate", self._duplicate),
-            ("+ Blank Page", self._insert_blank),
-            ("⇅ Reverse", self._reverse),
-            ("⤓ Extract Selected", self._extract),
-            ("🗑 Delete", self._delete),
+        for label, slot, icon_name in [
+            ("Move Left", lambda: self._move(-1), "arrow_left"),
+            ("Move Right", lambda: self._move(1), "arrow_right"),
+            ("↺ Rotate Left", lambda: self._rotate(-90), None),
+            ("↻ Rotate Right", lambda: self._rotate(90), None),
+            ("⟲ Reset Rot.", self._reset_rotations, None),
+            ("Duplicate", self._duplicate, "copy"),
+            ("+ Blank Page", self._insert_blank, None),
+            ("⇅ Reverse", self._reverse, None),
+            ("⤓ Extract Selected", self._extract, None),
+            ("Delete", self._delete, None),
         ]:
             btn = QPushButton(label)
+            if icon_name:
+                btn.setIcon(_widget_icon(self, icon_name))
+                btn.setIconSize(QSize(14, 14))
             if "Delete" in label:
                 btn.setObjectName("DangerBtn")
             elif "Reverse" in label:
@@ -1413,13 +1430,19 @@ class MergeDialog(QDialog):
         bar = QHBoxLayout()
         btn_add = QPushButton("+ Add PDF Files...")
         btn_add.clicked.connect(self._add_files)
-        self.btn_up = QPushButton("▲ Move Up")
+        self.btn_up = QPushButton("Move Up")
+        self.btn_up.setIcon(_widget_icon(self, "arrow_up"))
+        self.btn_up.setIconSize(QSize(14, 14))
         self.btn_up.clicked.connect(lambda: self._move(-1))
-        self.btn_down = QPushButton("▼ Move Down")
+        self.btn_down = QPushButton("Move Down")
+        self.btn_down.setIcon(_widget_icon(self, "arrow_down"))
+        self.btn_down.setIconSize(QSize(14, 14))
         self.btn_down.clicked.connect(lambda: self._move(1))
         self.btn_reverse = QPushButton("⇅ Reverse")
         self.btn_reverse.clicked.connect(self._reverse_items)
-        self.btn_rm = QPushButton("✕ Remove")
+        self.btn_rm = QPushButton("Remove")
+        self.btn_rm.setIcon(_widget_icon(self, "close"))
+        self.btn_rm.setIconSize(QSize(14, 14))
         self.btn_rm.clicked.connect(self._remove_selected)
         self.btn_clear = QPushButton("Clear All")
         self.btn_clear.clicked.connect(self._clear_all)
@@ -2256,8 +2279,12 @@ class PdfPrintDialog(QDialog):
         # Left: Live Print Preview
         prev_col = QVBoxLayout()
         pbar = QHBoxLayout()
-        self.btn_prev_p = QPushButton("◀ Prev")
-        self.btn_next_p = QPushButton("Next ▶")
+        self.btn_prev_p = QPushButton("Prev")
+        self.btn_prev_p.setIcon(_widget_icon(self, "arrow_left"))
+        self.btn_prev_p.setIconSize(QSize(14, 14))
+        self.btn_next_p = QPushButton("Next")
+        self.btn_next_p.setIcon(_widget_icon(self, "arrow_right"))
+        self.btn_next_p.setIconSize(QSize(14, 14))
         self.lbl_prev_page = QLabel("Preview")
         self.btn_z_out = QPushButton("−")
         self.btn_z_fit = QPushButton("Fit")
@@ -3030,16 +3057,19 @@ class OutlineEditorDialog(QDialog):
 
         root = QVBoxLayout(self)
         bar = QHBoxLayout()
-        for label, slot in [
-            ("+ Add", lambda: self._add_entry(child=False)),
-            ("+ Child", lambda: self._add_entry(child=True)),
-            ("▲ Up", lambda: self._move(-1)),
-            ("▼ Down", lambda: self._move(1)),
-            ("→ Indent", lambda: self._shift_level(1)),
-            ("← Outdent", lambda: self._shift_level(-1)),
-            ("Delete", self._delete),
+        for label, slot, icon_name in [
+            ("+ Add", lambda: self._add_entry(child=False), None),
+            ("+ Child", lambda: self._add_entry(child=True), None),
+            ("Up", lambda: self._move(-1), "arrow_up"),
+            ("Down", lambda: self._move(1), "arrow_down"),
+            ("Indent", lambda: self._shift_level(1), "arrow_right"),
+            ("Outdent", lambda: self._shift_level(-1), "arrow_left"),
+            ("Delete", self._delete, None),
         ]:
             btn = QPushButton(label)
+            if icon_name:
+                btn.setIcon(_widget_icon(self, icon_name))
+                btn.setIconSize(QSize(14, 14))
             if label == "Delete":
                 btn.setObjectName("DangerBtn")
             btn.clicked.connect(slot)

@@ -97,6 +97,7 @@ class SelectionPropertiesBar(QFrame):
         self.setFixedHeight(38)
         self._syncing = False
         self._current_color = "#dc2626"
+        self._icon_color = "#334155"
 
         lay = QHBoxLayout(self)
         lay.setContentsMargins(8, 2, 8, 2)
@@ -203,14 +204,20 @@ class SelectionPropertiesBar(QFrame):
 
         lay.addStretch()
 
-        self.btn_close = QPushButton("✕")
+        self.btn_close = QPushButton()
         self.btn_close.setObjectName("SelectionCloseBtn")
+        self.btn_close.setIcon(make_icon("close", self._icon_color, 13))
+        self.btn_close.setIconSize(QSize(13, 13))
         self.btn_close.setToolTip("Deselect Item (Esc)")
         self.btn_close.setFixedSize(24, 24)
         self.btn_close.clicked.connect(self.clearSelectionRequested.emit)
         lay.addWidget(self.btn_close)
 
         self.hide()
+
+    def refresh_icon_theme(self, dark: bool) -> None:
+        self._icon_color = "#e2e8f0" if dark else "#334155"
+        self.btn_close.setIcon(make_icon("close", self._icon_color, 13))
 
     def _labeled_combo(self, label: str, items: list[str], width: int = 104) -> tuple[QWidget, QComboBox]:
         wrap = QWidget(self)
@@ -688,6 +695,7 @@ class RibbonHeader(QWidget):
         self._icon_color = "#e2e8f0" if dark else "#334155"
         self.btn_menu.setIcon(make_icon("menu", self._icon_color, 15))
         self.btn_zoom_mode.setIcon(make_icon("fit_width", self._icon_color, 14))
+        self.selection_bar.refresh_icon_theme(dark)
         for btn, icon_name in self._tool_buttons:
             btn.setIcon(make_icon(icon_name, self._icon_color, btn.iconSize().width()))
 
